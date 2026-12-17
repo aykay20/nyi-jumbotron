@@ -728,8 +728,14 @@ const STR={ev:'EVEN STRENGTH',pp:'POWER PLAY',sh:'SHORTHANDED',en:'EMPTY NET'};
 // ---- logos + headshots (through the helper so the engine may read their pixels) ----
 const IMG={};
 function img(url){if(!url)return null;if(IMG[url])return IMG[url];const i=new Image();i.src='/img?u='+encodeURIComponent(url);IMG[url]=i;return i;}
-function wantLogo(team){const a=ab(team);if(!a||LOGO[a]||!team.logo)return;const i=img(team.logo);
- const done=()=>{if(i.naturalWidth){LOGO[a]=i;for(const k in CACHE)delete CACHE[k];}};if(i.complete)done();else i.addEventListener('load',done,{once:true});}
+const LOGO_TRY={};
+function wantLogo(team){const a=ab(team);if(!a||LOGO[a])return;const url=(team&&team.logo)||('https://assets.nhle.com/logos/nhl/svg/'+a+'_light.svg');
+ const now=Date.now();if(LOGO_TRY[a]&&now-LOGO_TRY[a]<20000)return;LOGO_TRY[a]=now;
+ const i=new Image();i.onload=()=>{try{const w=i.naturalWidth||512,h=i.naturalHeight||512,s=512/Math.max(w,h),c=document.createElement('canvas');c.width=Math.round(w*s);c.height=Math.round(h*s);
+  c.getContext('2d').drawImage(i,0,0,c.width,c.height);LOGO[a]=c;delete LOGO_TRY[a];for(const k in CACHE)delete CACHE[k];}catch(e){}};
+ i.src='/img?u='+encodeURIComponent(url);}
+const ALL_TEAMS='ANA BOS BUF CAR CBJ CGY CHI COL DAL DET EDM FLA LAK MIN MTL NJD NSH NYI NYR OTT PHI PIT SEA SJS STL TBL TOR UTA VAN VGK WPG WSH'.split(' ');
+setTimeout(()=>{ALL_TEAMS.forEach(a=>wantLogo({abbrev:a}));},1500);
 
 // ---- state ----
 const S={mode:'boot',game:null,sched:null,next:null,last:null,roster:{},goalsSeen:null,queue:[],scene:null,sceneT0:0,err:0,lastOK:0,lastPoll:0};
@@ -988,7 +994,7 @@ function matchupCard(t){const g=S.next||(S.game&&S.game.raw);if(!g){featuredCard
   T('ISLANDERS TOP SCORER',236,498,'800 15px BS','rgba(255,255,255,.7)','left',3);T(up(nm(ldr.firstName)+' '+nm(ldr.lastName))+`   ${ldr.goals} G · ${ldr.assists} A · ${ldr.points} PTS`,236,528,'900 22px BS',WHITE,'left',1);}}
 
 // rotation helper: list of [seconds, drawFn]
-window.JUMBO_CARDS={goalCeleb:(t,i,kd)=>goalCeleb(t,i,kd),featuredCard:t=>featuredCard(t),leadersCard:t=>leadersCard(t),standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),gameStatsCard:t=>gameStatsCard(t),matchupCard:t=>matchupCard(t)};
+window.JUMBO_CARDS={nextCard:t=>nextCard(t),goal3Scene:(t,bg)=>goal3Scene(t,bg),winScene:(t,bg,m,i)=>winScene(t,bg,m,i),goalCeleb:(t,i,kd)=>goalCeleb(t,i,kd),featuredCard:t=>featuredCard(t),leadersCard:t=>leadersCard(t),standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),gameStatsCard:t=>gameStatsCard(t),matchupCard:t=>matchupCard(t)};
 function rotate(list,mt){const tot=list.reduce((a,b)=>a+b[0],0);let r=mt%tot;for(const [d,f] of list){if(r<d){f(r);return;}r-=d;}}
 
 
@@ -1038,18 +1044,95 @@ function goalCeleb(t,info,kind){const win=kind==='WIN',BPM=128/60,b=t*BPM,beat=M
 
 
 // ===== full-screen video scene (the Islanders goal animation stays on the Pi only, in media/) =====
-function playFileScene(name,src,dur,startAt){const sc={name,dur,done:false};let v=null;
- sc.onStart=()=>{try{v=document.createElement('video');v.src=BASE+src;v.muted=true;v.playsInline=true;v.preload='auto';
+function playFileScene(name,src,dur,startAt,loop){const sc={name,dur,done:false};let v=null;
+ sc.onStart=()=>{try{v=document.createElement('video');v.src=BASE+src;v.muted=true;v.playsInline=true;v.preload='auto';v.loop=!!loop;
   Object.assign(v.style,{position:'fixed',left:0,top:0,width:'100vw',height:'100vh',objectFit:'cover',background:'#000',zIndex:6});
   v.onerror=()=>{sc.done=true;if(v){v.remove();v=null;}};v.onended=()=>{sc.done=true;};
   v.addEventListener('loadedmetadata',()=>{try{v.currentTime=startAt||0;}catch(e){}},{once:true});document.body.appendChild(v);v.play().catch(()=>{sc.done=true;});}catch(e){sc.done=true;}};
  sc.fn=t=>{x.fillStyle='#00368a';x.fillRect(0,0,W,H);};sc.cleanup=()=>{if(v){v.pause();v.remove();v=null;}};S.queue.push(sc);}
 
+
+// ===== rotating goal videos, game-start intro, win screen (videos live on the Pi only, in media/) =====
+const GOAL_VIDS=[['media/goal.mp4',26],['media/goal2.mp4',12.8],['media/logo_loop.mp4',23,true]];
+function nextGoalVid(){S.goalIdx=((S.goalIdx==null?-1:S.goalIdx)+1)%GOAL_VIDS.length;return GOAL_VIDS[S.goalIdx];}
+// big block letters popping in, like the GOAL in the arena video
+function blockWord(word,cy,size,t,t0,col,stagger){const font=`900 ${size}px BS`,ls=size*.02;const total=TW(word,font,ls);let xx=W/2-total/2;
+ for(let i=0;i<word.length;i++){const ch=word[i],cw=TW(ch,font,ls),a=k(t,t0+i*(stagger||.06),.28,o3);if(a>0){const sc=1+(1-a)*.9;
+  x.save();x.translate(xx+cw/2,cy);x.scale(sc,sc*(1+(1-a)*.6));x.globalAlpha=a;x.font=font;x.textAlign='center';x.lineJoin='round';x.lineWidth=size*.07;x.strokeStyle='rgba(0,10,30,.9)';x.strokeText(ch,0,size*.36);T(ch,0,size*.36,font,col||WHITE,'center',0);x.restore();}
+  xx+=cw;}x.globalAlpha=1;}
+let WINV=null;
+function winScene(t,bg,mode,info){const src=bg||WINV;const isGoal=mode==='GOAL';x.fillStyle='#0a2a5c';x.fillRect(0,0,W,H);
+ if(src&&(src.readyState>=2||src.complete)){try{const sc=1.4,dw=W*sc,dh=H*sc;x.drawImage(src,700-dw/2,300-dh/2,dw,dh);}catch(e){}}
+ // left side: dark fade so the words read; the logo dances on the right
+ const gg=x.createLinearGradient(0,0,W*.62,0);gg.addColorStop(0,'rgba(0,8,26,.82)');gg.addColorStop(.7,'rgba(0,8,26,.55)');gg.addColorStop(1,'rgba(0,8,26,0)');x.fillStyle=gg;x.fillRect(0,0,W*.62,H);
+ const CY=18,c=t%CY,G=S.game;
+ if(c<12){const out=k(c,11.4,.5,o3);x.save();x.globalAlpha=1-out;
+  leftWord('ISLANDERS',60,228,92,c,.2,WHITE,.045);leftWord(isGoal?'GOAL':'WIN',52,446,isGoal?190:214,c,.75,ORANGE,.1);
+  const sw=k(c,2.2,1.1),swx=-200+sw*900;if(sw>0&&sw<1){x.save();x.beginPath();x.rect(40,120,560,340);x.clip();const lg=x.createLinearGradient(swx-90,0,swx+90,0);lg.addColorStop(0,'rgba(255,255,255,0)');lg.addColorStop(.5,'rgba(255,255,255,.28)');lg.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=lg;x.fillRect(swx-90,120,180,340);x.restore();}
+  if(isGoal){/* goal graphic: no name/score bar, the player card already showed it */}
+  else if(false&&isGoal&&info){const f=k(c,1.6,.4,o3);x.globalAlpha=f*(1-out);const tx=(info.num?'#'+info.num+'  ':'')+(info.first||'')+' '+(info.last||'')+(info.n?'   ·   GOAL ('+info.n+')':''),tw=TW(tx,'900 24px BS',3)+44;
+   x.fillStyle=BLACK;x.fillRect(60,486,tw,46);x.fillStyle=ORANGE;x.fillRect(60,528,tw,4);T(tx,82,518,'900 24px BS',WHITE,'left',3);}
+  else if(G){const f=k(c,1.6,.4,o3);x.globalAlpha=f*(1-out);const tx=`FINAL   ${G.away.ab} ${G.away.score}  ·  ${G.home.ab} ${G.home.score}`,tw=TW(tx,'900 24px BS',3)+44;
+   x.fillStyle=BLACK;x.fillRect(60,486,tw,46);x.fillStyle=ORANGE;x.fillRect(60,528,tw,4);T(tx,82,518,'900 24px BS',WHITE,'left',3);}
+  x.restore();}
+ else if(G&&!isGoal){const p=k(c-12,0,.5,o3),out=k(c,17.4,.5,o3);x.save();x.globalAlpha=p*(1-out);
+  T('FINAL',64,170,'800 30px BS',ORANGE,'left',8);
+  [[G.away.ab,G.away.score,300],[G.home.ab,G.home.score,440]].forEach(([tb,sc0,yy],i)=>{const a=k(c-12,.2+i*.15,.45,o3);x.save();x.translate(-40*(1-a),0);x.globalAlpha=a*(1-out);
+   logo(tb,104,yy-40,44);T(tb,170,yy,'900 96px BS',WHITE,'left',2);T(String(sc0),520,yy,'900 110px BS',tb===TEAM?ORANGE:WHITE,'right',1);x.restore();});
+  x.restore();}
+ x.globalAlpha=1;}
+function leftWord(word,x0,base,size,t,t0,col,stagger){const font=`900 ${size}px BS`;let xx=x0;
+ for(let i=0;i<word.length;i++){const ch=word[i],cw=TW(ch,font,size*.02),a=k(t,t0+i*stagger,.3,o3);if(a>0){const sc=1+(1-a)*.8;
+  x.save();x.translate(xx+cw/2,base);x.scale(sc,sc*(1+(1-a)*.5));x.globalAlpha*=a;x.font=font;x.textAlign='center';x.lineJoin='round';x.lineWidth=size*.06;x.strokeStyle='rgba(0,10,30,.85)';x.strokeText(ch,0,0);T(ch,0,0,font,col,'center',0);x.restore();}
+  xx+=cw;}}
+let WINSONG=null;
+function playWin(dur){const sc={name:'win',dur:120};
+ sc.onStart=()=>{try{WINV=document.createElement('video');WINV.src=BASE+'media/logo_loop.mp4';WINV.muted=true;WINV.loop=true;WINV.playsInline=true;WINV.play().catch(()=>{});}catch(e){}
+  try{ac();clearInterval(hornTimer);horn.volume=1;horn.currentTime=0;horn.play().catch(()=>{});}catch(e){}led('win');
+  setTimeout(()=>{try{WINSONG=new Audio(BASE+'media/win_song.mp3');WINSONG.oncanplay=()=>{let v=1;const iv=setInterval(()=>{v-=.08;if(v<=0){clearInterval(iv);horn.pause();}else horn.volume=v;},80);};WINSONG.play().catch(()=>{});}catch(e){}},10000);};
+ sc.fn=t=>winScene(t);sc.cleanup=()=>{if(WINV){WINV.pause();WINV.removeAttribute('src');WINV=null;}if(WINSONG){WINSONG.pause();WINSONG=null;}};S.queue.push(sc);}
+
+
+// game intro: when the countdown to the scheduled start reaches 0:00 (puck drop comes a few minutes later)
+function checkIntro(){const g=S.next;if(!g||TEST)return;const st=new Date(g.startTimeUTC).getTime(),now=Date.now();
+ if(now>=st&&now-st<15*60e3&&S.introFor!==g.id&&(S.mode==='pre'||S.mode==='next')){S.introFor=g.id;playFileScene('intro','media/intro.mp4',10,0);}}
+
+
+let G3V=null;
+function playGoalCard3(info,dur){const sc={name:'celebrate',dur};
+ sc.onStart=()=>{try{G3V=document.createElement('video');G3V.src=BASE+'media/logo_loop.mp4';G3V.muted=true;G3V.loop=true;G3V.playsInline=true;G3V.play().catch(()=>{});}catch(e){}};
+ sc.fn=t=>winScene(t%12,G3V,'GOAL',info);sc.cleanup=()=>{if(G3V){G3V.pause();G3V.removeAttribute('src');G3V=null;}};S.queue.push(sc);}
+// the win: Aron's arena WIN video (media/win.mp4) with the win horn + song (media/win_song.mp3); the horn if the song file is missing
+let WINVID=null;
+function playWinVideo(){const sc={name:'win',dur:82};
+ sc.onStart=()=>{try{WINVID=document.createElement('video');WINVID.src=BASE+'media/win.mp4';WINVID.muted=true;WINVID.loop=false;WINVID.onloadedmetadata=()=>{if(WINVID&&WINVID.duration>5)sc.dur=WINVID.duration;};WINVID.playsInline=true;
+   Object.assign(WINVID.style,{position:'fixed',left:0,top:0,width:'100vw',height:'100vh',objectFit:'cover',background:'#000',zIndex:6});document.body.appendChild(WINVID);WINVID.play().catch(()=>{});}catch(e){}
+  led('win');try{WINSONG=new Audio(BASE+'media/win_song.mp3');WINSONG.ontimeupdate=()=>{if(!WINSONG||!WINVID||!(WINVID.duration>5))return;const left=WINVID.duration-WINSONG.currentTime;WINSONG.volume=Math.max(0,Math.min(1,left/3));};
+   WINSONG.onerror=()=>{try{ac();horn.volume=1;horn.currentTime=0;horn.play().catch(()=>{});}catch(e){}sc.dur=46;};WINSONG.play().catch(()=>{});}catch(e){}};
+ sc.fn=t=>{x.fillStyle='#0a2a8c';x.fillRect(0,0,W,H);};sc.cleanup=()=>{if(WINVID){WINVID.pause();WINVID.remove();WINVID=null;}if(WINSONG){WINSONG.pause();WINSONG=null;}};S.queue.push(sc);}
+
+
+// goal graphic #3: Aron's clip untouched, with a medium "ISLANDERS GOAL" in the lower-left corner beside the logo
+let G3B=null;const G3LAYOUT='split';
+function goal3Scene(t,bg){const src=bg||G3B;if(src&&(src.readyState>=2||src.complete)){try{x.drawImage(src,0,0,W,H);}catch(e){}}else{x.fillStyle='#0a2a5c';x.fillRect(0,0,W,H);}
+ const c=(src&&src.tagName==='VIDEO'&&src.duration>5)?src.currentTime:t%11.5;const out=c>11.0?Math.max(0,1-(c-11.0)/.3):1;const thin=(word,x0,base,size,t0,col)=>{const font=`900 ${size}px BS`;let xx=x0;for(let i=0;i<word.length;i++){const ch=word[i],cw=TW(ch,font,size*.03),a=k(c,t0+i*.05,.3,o3);
+  if(a>0){x.save();x.translate(xx+cw/2,base);x.globalAlpha=a*out;const sc=1+(1-a)*.5;x.scale(sc,sc);x.font=font;x.textAlign='center';x.lineJoin='round';x.lineWidth=size*.07;x.strokeStyle='rgba(0,12,40,.9)';x.strokeText(ch,0,0);T(ch,0,0,font,col,'center',0);x.restore();}xx+=cw;}};
+ const L=window.__G3L||G3LAYOUT;
+ if(L==='band'){const size=62,font=`900 ${size}px BS`,w1=TW('ISLANDERS ',font,size*.03);thin('ISLANDERS',36,180,size,.4,WHITE);thin('GOAL',36+w1,180,size,.9,ORANGE);}
+ else if(L==='right'){thin('ISLANDERS',716,300,58,.4,WHITE);thin('GOAL',712,392,104,.9,ORANGE);}
+ else if(L==='split'){let size=60;const wd=(w,z)=>TW(w,`900 ${z}px BS`,z*.03);while(wd('ISLANDERS',size)>262&&size>30)size--;
+  const wi=wd('ISLANDERS',size),wg=wd('GOAL',size),base=345;thin('ISLANDERS',161-wi/2,base,size,2.9,WHITE);thin('GOAL',863-wg/2,base,size,3.3,WHITE);}
+ else {thin('ISLANDERS',40,300,58,.4,WHITE);thin('GOAL',36,392,104,.9,ORANGE);}
+ x.globalAlpha=1;}
+function playGoal3(dur){const sc={name:'celebrate',dur};
+ sc.onStart=()=>{try{G3B=document.createElement('video');G3B.src=BASE+'media/logo_loop.mp4';G3B.muted=true;G3B.loop=true;G3B.playsInline=true;G3B.play().catch(()=>{});}catch(e){}};
+ sc.fn=t=>goal3Scene(t);sc.cleanup=()=>{if(G3B){G3B.pause();G3B.removeAttribute('src');G3B=null;}};S.queue.push(sc);}
+
 // ---- scenes queued for big moments ----
 function play(name,dur,fn,onStart){S.queue.push({name,dur,fn,onStart});}
 function nyiGoal(info,gl){play('goal',4.2,t=>goalFull(t,TEAM),()=>{led('horn');try{ac();clearInterval(hornTimer);horn.volume=1;horn.currentTime=0;horn.play().catch(()=>{});}catch(e){}});
  play('scorer',7.5,t=>scorerCard(t,info));
- playFileScene('celebrate','media/goal.mp4',26,0);
+ {const gv=nextGoalVid();if(gv[0]==='media/logo_loop.mp4')playGoal3(gv[1]);else playFileScene('celebrate',gv[0],gv[1],0,gv[2]);}
  if(TEST){const V0=(typeof VIZ!=='undefined')?VIZ:null;if(!S.testVizShown&&V0){S.testVizShown=true;queueViz(V0,info);}}else if(gl)findReplay(S.activeId,gl,info,9);}
 function oppGoal(info){play('opp',7,t=>scorerCard(t,info),()=>{led('opp');try{if(window.stopFx)stopFx();oppSnd.currentTime=0;oppSnd.play().catch(()=>{});}catch(e){}});}
 
@@ -1072,9 +1155,10 @@ async function poll(gen){if(gen===undefined)gen=S.gen;if(gen!==S.gen)return;S.la
     const fresh=G.goals.slice(S.goalsSeen);if(fresh.length<=2)for(const gl of fresh){const info=goalInfo(gl,G);if(info.team===TEAM)nyiGoal(info,gl);else oppGoal(info);}S.goalsSeen=G.goals.length;}
    else if(G.goals.length<S.goalsSeen)S.goalsSeen=G.goals.length; // goal taken back
    if(['FINAL','OFF'].includes(G.state)){const wasLive=S.mode==='live'||S.mode==='int';if(wasLive){sndPeriodEnd();led(won(G)?'win':'idle');loadInfo(true);}S.doneId=game.id;if(S.next&&S.next.id===game.id)S.next=null;S.game=G;S.mode='final';S.activeId=null;S.finalAt=Date.now();S.schedAt=0;
-    if((wasLive||(game._win&&!S.testWinShown))&&won(G)&&((S.testWinShown=true)))play('win',30,t=>goalCeleb(t,null,'WIN'),()=>{try{ac();startWin(30);}catch(e){}});
+    if((wasLive||(game._win&&!S.testWinShown))&&won(G)&&((S.testWinShown=true)))playWinVideo();
     if(wasLive&&!TEST)setTimeout(()=>recap(game.id),5*60e3);} // the recap waits 5 minutes: clips need time to appear on NHL.com
    else{const was=S.mode;S.game=G;S.mode=['PRE','FUT'].includes(G.state)?'pre':(G.inInt?'int':'live');if(S.mode==='pre')S.next=game;
+    if(S.mode==='int'&&!TEST){const left=secs(G.clock.includes(':')?G.clock:'0:'+G.clock),key=game.id+'-'+((G.pd&&G.pd.number)||1);if(left>0&&left<=12&&S.introPer!==key){S.introPer=key;playFileScene('intro','media/intro.mp4',10,0);}}
     if(S.mode==='int'&&was==='live'){sndPeriodEnd();led('idle');loadInfo(true);}
     if(S.mode==='int'&&was==='live'&&!TEST)intermissionReplays(game.id,(G.pd&&G.pd.number)||1);}
   }else if(done&&(Date.now()-new Date(done.startTimeUTC))<8*3600e3){
@@ -1091,7 +1175,7 @@ function won(G){const me=G.away.ab===TEAM?G.away:G.home,op=G.away.ab===TEAM?G.ho
 // ---- screens that the demo show didn't have ----
 function nextCard(t){const g=S.next;if(!g){waitCard(t,'NO GAME SCHEDULED','CHECKING THE NHL SCHEDULE');return;}
  const A=ab(g.awayTeam),Hm=ab(g.homeTeam);G_AWAY=A;G_HOME=Hm;halves({away:{ab:A},home:{ab:Hm}},t);x.fillStyle='rgba(0,6,18,.28)';x.fillRect(0,0,W,H);
- const p=k(t,0,.6,o3);x.globalAlpha=p;[[A,300],[Hm,W-300]].forEach(([tb,cx])=>{const n=th(tb).name,fs=Math.min(56,56*340/TW(n,'900 56px BS',2));x.save();x.shadowColor='rgba(0,0,0,.7)';x.shadowBlur=18;T(n,cx,268,`900 ${fs}px BS`,WHITE,'center',2);x.restore();});T(A==TEAM?'AT':'VS',512,268,'900 54px BS',WHITE,'center',6);
+ const p=k(t,0,.6,o3);x.globalAlpha=p;[[A,300],[Hm,W-300]].forEach(([tb,cx])=>{const n=th(tb).name,fs=Math.min(56,56*290/TW(n,'900 56px BS',2));x.save();x.shadowColor='rgba(0,0,0,.7)';x.shadowBlur=18;T(n,cx,268,`900 ${fs}px BS`,WHITE,'center',2);x.restore();});T(A==TEAM?'at':'VS',512,268,'900 54px BS',WHITE,'center',6);
  const d=new Date(g.startTimeUTC),now=new Date();const opt={timeZone:'America/New_York'};
  const day=d.toLocaleDateString('en-US',Object.assign({weekday:'short',month:'short',day:'numeric'},opt)).toUpperCase();
  const tm=d.toLocaleTimeString('en-US',Object.assign({hour:'numeric',minute:'2-digit'},opt)).replace(' ','').toUpperCase();
@@ -1099,7 +1183,11 @@ function nextCard(t){const g=S.next;if(!g){waitCard(t,'NO GAME SCHEDULED','CHECK
  x.fillStyle=BLACK;x.fillRect(262,420,500,70);x.fillStyle=ORANGE;x.fillRect(262,490,500,5);
  T(today?'TONIGHT':'NEXT GAME',512,470,'900 44px BS',WHITE,'center',8);
  const mins=Math.round((d-now)/60000);
- T(today&&mins>0&&mins<180?`PUCK DROP IN ${Math.floor(mins/60)?Math.floor(mins/60)+'H ':''}${mins%60}M  ·  ${tm}`:`${day}  ·  ${tm}`,512,540,'800 26px BS','rgba(255,255,255,.9)','center',5);
+ {const secsLeft=Math.floor((d-now)/1000);let line;
+ if(today&&secsLeft<=0)line='PUCK DROP   0:00';
+ else if(today&&secsLeft<3600)line=`PUCK DROP   ${Math.floor(secsLeft/60)}:${String(secsLeft%60).padStart(2,'0')}`;
+ else if(today&&secsLeft<3*3600)line=`PUCK DROP   ${Math.floor(secsLeft/3600)}:${String(Math.floor(secsLeft%3600/60)).padStart(2,'0')}:${String(secsLeft%60).padStart(2,'0')}`;
+ else line=`${day}  ·  ${tm}`;T(line,512,540,'800 26px BS','rgba(255,255,255,.9)','center',5);}
  x.globalAlpha=1;}
 function waitCard(t,a,b){x.fillStyle='#021d47';x.fillRect(0,0,W,H);logo(TEAM,512,230,110);T(a,512,420,'900 40px BS',WHITE,'center',6);T(b,512,470,'800 20px BS','rgba(255,255,255,.7)','center',5);}
 function finalCard(t){const G=S.game,pt=G.pd.periodType;const tag=pt=='OT'?'FINAL / OT':pt=='SO'?'FINAL / SO':'FINAL';
@@ -1111,8 +1199,8 @@ function intCard(t){const G=S.game;const n=(G.pd&&G.pd.number)||1;
 
 // ===== TEST MODE: press T on the keyboard, or tap the screen 3 times quickly =====
 const TP=(pid,f,l,n,pos,tid)=>({teamId:tid,playerId:pid,firstName:{default:f},lastName:{default:l},sweaterNumber:n,positionCode:pos,headshot:'https://assets.nhle.com/mugs/nhl/20262027/'+(tid==2?'NYI':'COL')+'/'+pid+'.png'});
-const TROST=[TP(8481711,'Matias','Maccelli',63,'L',2),TP(8478462,'Nicolas','Roy',10,'C',21),TP(9001,'Bo','Horvat',14,'C',2),TP(9002,'Mathew','Barzal',13,'C',2),TP(9003,'Ilya','Sorokin',30,'G',2),
- TP(9004,'Scott','Mayfield',24,'D',2),TP(9005,'Parker','Kelly',17,'C',21),TP(9006,'Cale','Makar',8,'D',21),TP(9007,'Nathan','MacKinnon',29,'C',21),TP(9008,'Mackenzie','Blackwood',39,'G',21),TP(9009,'Artturi','Lehkonen',62,'L',21)];
+const TROST=[TP(8481711,'Matias','Maccelli',63,'L',2),TP(8478462,'Nicolas','Roy',10,'C',21),TP(8477500,'Bo','Horvat',14,'C',2),TP(8478445,'Mathew','Barzal',13,'C',2),TP(8478009,'Ilya','Sorokin',30,'G',2),
+ TP(8476429,'Scott','Mayfield',24,'D',2),TP(8480448,'Parker','Kelly',17,'C',21),TP(8480069,'Cale','Makar',8,'D',21),TP(8477492,'Nathan','MacKinnon',29,'C',21),TP(8478406,'Mackenzie','Blackwood',39,'G',21),TP(8477476,'Artturi','Lehkonen',62,'L',21)];
 const PD=n=>({number:n,periodType:'REG'});
 const TP2=(sec,per,tip,trem,ty,own,sc,d)=>({_s:sec,eventId:1000+sec,periodDescriptor:PD(per),timeInPeriod:tip,timeRemaining:trem,typeDescKey:ty,situationCode:sc,details:Object.assign({eventOwnerTeamId:own},d)});
 const TPLAYS=[TP2(9,1,'08:00','12:00','faceoff',2,'1551',{winningPlayerId:9001,losingPlayerId:9007}),TP2(11,1,'08:20','11:40','hit',21,'1551',{hittingPlayerId:9006,hitteePlayerId:9002}),
@@ -1136,7 +1224,7 @@ const TS=(ab0,nm0,seq,gp,w,l,o,pts)=>({teamAbbrev:{default:ab0},teamCommonName:{
 const TSTAND={standings:[TS('WSH','Capitals',1,34,22,9,3,47),TS('CAR','Hurricanes',2,33,21,10,2,44),TS('NJD','Devils',3,35,19,12,4,42),TS('NYI','Islanders',4,34,15,12,7,37),TS('PIT','Penguins',5,34,15,14,5,35),TS('NYR','Rangers',6,33,15,15,3,33),TS('PHI','Flyers',7,34,13,15,6,32),TS('CBJ','Blue Jackets',8,33,12,17,4,28),
  Object.assign(TS('COL','Avalanche',2,34,21,10,3,45),{divisionAbbrev:'C',divisionName:'Central'})]};
 const TK=(id,f,l,pos,gp,g,a,pm)=>({playerId:id,headshot:'https://assets.nhle.com/mugs/nhl/20262027/NYI/'+id+'.png',firstName:{default:f},lastName:{default:l},positionCode:pos,gamesPlayed:gp,goals:g,assists:a,points:g+a,plusMinus:pm});
-const TSTATS={skaters:[TK(8478445,'Mathew','Barzal','C',34,9,22,4),TK(8477937,'Bo','Horvat','C',34,16,12,2),TK(8481711,'Matias','Maccelli','L',34,6,14,-1),TK(8480865,'Noah','Dobson','D',34,3,19,-3)],
+const TSTATS={skaters:[TK(8478445,'Mathew','Barzal','C',34,9,22,4),TK(8477500,'Bo','Horvat','C',34,16,12,2),TK(8481711,'Matias','Maccelli','L',34,6,14,-1),TK(8476429,'Scott','Mayfield','D',34,3,19,-3)],
  goalies:[{playerId:8478009,headshot:'https://assets.nhle.com/mugs/nhl/20262027/NYI/8478009.png',firstName:{default:'Ilya'},lastName:{default:'Sorokin'},gamesStarted:22,wins:12,savePercentage:.912}]};
 const TO=(a,as,h,hs,st,per,clk)=>({awayTeam:{abbrev:a,score:as},homeTeam:{abbrev:h,score:hs},gameState:st,period:per,periodDescriptor:{number:per,periodType:'REG'},clock:{timeRemaining:clk,inIntermission:false},startTimeUTC:'2026-12-18T00:00:00Z'});
 const TOTHER=[TO('BOS',2,'TOR',3,'LIVE',2,'08:41'),TO('NYR',1,'PHI',1,'LIVE',3,'15:02'),TO('VGK',4,'SEA',2,'FINAL',3,'00:00'),TO('EDM',0,'CGY',0,'FUT',1,'20:00'),TO('DAL',3,'MIN',2,'FINAL',3,'00:00'),TO('TBL',1,'FLA',2,'LIVE',1,'04:10')];
@@ -1151,12 +1239,15 @@ getJSON=async function(p){if(!TEST)return realGet(p);const g=testGame();if(!g){s
  if(p.startsWith('club-schedule'))return {games:[{id:g.id,gameDate:g.gameDate,startTimeUTC:g.startTimeUTC,gameState:(g.gameState=='OFF'&&!g._win)?'OFF':'LIVE',awayTeam:g.awayTeam,homeTeam:g.homeTeam}]};
  if(p==='standings/now')return TSTAND;if(p.startsWith('club-stats'))return TSTATS;if(p==='score/now')return {games:TOTHER};
  if(p.startsWith('score/'))return {games:[g]};if(p.includes('play-by-play')){const el=(performance.now()-TEST)/1000;return {awayTeam:{id:2,abbrev:'NYI'},homeTeam:{id:21,abbrev:'COL'},rosterSpots:TROST,plays:TPLAYS.filter(q=>q._s<=el)};}return {};};
-function resetState(){Object.assign(S,{mode:'boot',game:null,sched:null,schedAt:0,activeId:null,doneId:null,goalsSeen:null,queue:[],scene:null,roster:{}});}
+function clearScenes(){const all=[S.scene].concat(S.queue||[]);for(const q of all){if(q&&q.cleanup){try{q.cleanup();}catch(e){}q.cleanup=null;}}S.queue=[];S.scene=null;
+ try{document.querySelectorAll('video').forEach(v=>{if(v.style&&v.style.position==='fixed'){v.pause();v.remove();}});}catch(e){}
+ try{if(window.stopFx)stopFx();}catch(e){}try{clearInterval(hornTimer);horn.pause();}catch(e){}try{oppSnd.pause();}catch(e){}try{if(WINSONG){WINSONG.pause();WINSONG=null;}}catch(e){}try{led('idle');}catch(e){}}
+function resetState(){clearScenes();Object.assign(S,{mode:'boot',game:null,sched:null,schedAt:0,activeId:null,doneId:null,goalsSeen:null,queue:[],scene:null,roster:{}});}
 function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);loadInfo(true);}
 function silence(){try{if(window.stopFx)stopFx();}catch(e){}try{if(typeof AC!=='undefined'&&AC)AC.suspend();}catch(e){}}
 function stopTest(){TEST=null;resetState();S.gen++;if(DEMO){silence();return;}setTimeout(()=>poll(S.gen),50);}
 window.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey)return;if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
- if(e.key=='Escape'&&!TEST){S.queue=S.queue.filter(q=>!/clip|recap/.test(q.name));if(S.scene&&/clip|recap/.test(S.scene.name))S.scene=null;}if(e.key=='u'||e.key=='U')S.showIp=performance.now();if(e.key=='w'||e.key=='W'){try{ac();}catch(er){}S.preview=performance.now();play('win',20,t=>goalCeleb(t,null,'WIN'),()=>{try{startWin(20);}catch(er){}});}
+ if(e.key=='Escape'&&!TEST)clearScenes();if(e.key=='u'||e.key=='U')S.showIp=performance.now();if(e.key=='w'||e.key=='W'){try{ac();}catch(er){}S.preview=performance.now();playWinVideo();}
  if(e.key=='t'||e.key=='T')startTest();if(e.key=='Escape'&&TEST)stopTest();});
 let taps=[];window.addEventListener('pointerdown',()=>{const n=performance.now();taps=taps.filter(t=>n-t<1200);taps.push(n);if(taps.length>=3){taps=[];TEST?stopTest():startTest();}});
 
@@ -1168,6 +1259,7 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
   if(!S.scene||S.scene.name!=='clip')hideFrame();
   if(S.scene&&((now-S.sceneT0)>=S.scene.dur||S.scene.done)&&S.scene.cleanup){try{S.scene.cleanup();}catch(e){}S.scene.cleanup=null;}
   if(S.scene){const st=now-S.sceneT0;if(st<S.scene.dur&&!S.scene.done){S.scene.fn(st);if(TEST||(S.preview&&now*1000-S.preview<21000)){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T(TEST?'TEST  ·  REPLAY':'PREVIEW',W-90,27,'900 15px BS',WHITE,'center',2);}}else{S.scene=null;}}
+  checkIntro();
   if(!S.scene&&S.mode==='live'&&S.game){led(S.game.pen?(S.game.pen.adv===TEAM?'pp':'pk'):S.game.en?'en':'idle');}
   if(!S.scene){if(S.mode!==lastMode){lastMode=S.mode;modeAt=now;}const mt=now-modeAt;
    if(S.mode==='live'){const G=S.game;TPL.A(Object.assign({lt:mt},G),S.feedAt?now-S.feedAt:mt);}
@@ -1183,7 +1275,7 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
  }catch(e){console.log('draw problem',e&&e.message);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;}
  requestAnimationFrame(frame);}
 function start(){if(!window.fontsReady){setTimeout(start,100);return;}try{ac();}catch(e){}playBoot();if(!DEMO)poll();loadInfo(false);requestAnimationFrame(frame);window.ready=true;}
-window.addEventListener('message',e=>{if(!DEMO)return;if(e.data==='stop'){stopTest();return;}if(e.data==='test'){silence();TEST=null;startTest();}if(e.data==='win'){try{ac();}catch(er){}S.preview=performance.now();play('win',20,t=>goalCeleb(t,null,'WIN'),()=>{try{startWin(20);}catch(er){}});}});
+window.addEventListener('message',e=>{if(!DEMO)return;if(e.data==='stop'){stopTest();return;}if(e.data==='test'){silence();TEST=null;startTest();}if(e.data==='win'){try{ac();}catch(er){}S.preview=performance.now();playWinVideo();}});
 start();
 })();
 </script>
