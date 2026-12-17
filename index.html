@@ -876,7 +876,7 @@ function play(name,dur,fn,onStart){S.queue.push({name,dur,fn,onStart});}
 function nyiGoal(info,gl){play('goal',4.2,t=>goalFull(t,TEAM),()=>{try{ac();clearInterval(hornTimer);horn.volume=1;horn.currentTime=0;horn.play().catch(()=>{});}catch(e){}});
  play('scorer',7.5,t=>scorerCard(t,info));
  if(TEST){const V0=(typeof VIZ!=='undefined')?VIZ:null;if(!S.testVizShown&&V0){S.testVizShown=true;queueViz(V0,info);}}else if(gl)findReplay(S.activeId,gl,info,9);}
-function oppGoal(info){play('opp',7,t=>scorerCard(t,info),()=>{try{oppSnd.currentTime=0;oppSnd.play().catch(()=>{});}catch(e){}});}
+function oppGoal(info){play('opp',7,t=>scorerCard(t,info),()=>{try{if(window.stopFx)stopFx();oppSnd.currentTime=0;oppSnd.play().catch(()=>{});}catch(e){}});}
 
 S.gen=0;
 async function poll(gen){if(gen===undefined)gen=S.gen;if(gen!==S.gen)return;S.lastPoll=Date.now();
@@ -941,18 +941,20 @@ const TP2=(sec,per,tip,trem,ty,own,sc,d)=>({_s:sec,eventId:1000+sec,periodDescri
 const TPLAYS=[TP2(9,1,'08:00','12:00','faceoff',2,'1551',{winningPlayerId:9001,losingPlayerId:9007}),TP2(11,1,'08:20','11:40','hit',21,'1551',{hittingPlayerId:9006,hitteePlayerId:9002}),
  TP2(13,1,'08:45','11:15','shot-on-goal',2,'1551',{shootingPlayerId:9002,goalieInNetId:9008,shotType:'wrist'}),TP2(15,1,'09:10','10:50','blocked-shot',21,'1551',{blockingPlayerId:9006,shootingPlayerId:9004}),
  TP2(16,1,'10:29','09:31','goal',2,'1551',{scoringPlayerId:8481711,shotType:'snap'}),
- TP2(58,2,'06:00','14:00','shot-on-goal',21,'1551',{shootingPlayerId:9007,goalieInNetId:9003,shotType:'slap'}),TP2(70,2,'13:20','06:40','takeaway',2,'1551',{playerId:9001}),
- TP2(72,2,'13:30','06:30','penalty',21,'1541',{committedByPlayerId:9005,descKey:'hooking',duration:2,typeCode:'MIN'}),
- TP2(82,2,'13:40','06:20','shot-on-goal',2,'1541',{shootingPlayerId:9002,goalieInNetId:9008,shotType:'wrist'}),
- TP2(94,3,'04:00','16:00','hit',2,'1551',{hittingPlayerId:9004,hitteePlayerId:9007}),TP2(110,3,'11:00','09:00','shot-on-goal',2,'1551',{shootingPlayerId:9001,goalieInNetId:9008,shotType:'backhand'}),
- TP2(126,3,'18:40','01:20','faceoff',2,'0651',{winningPlayerId:9002,losingPlayerId:9007}),TP2(134,3,'19:10','00:50','shot-on-goal',2,'0651',{shootingPlayerId:9002,goalieInNetId:9008,shotType:'wrist'})];
+ TP2(44,1,'12:00','08:00','shot-on-goal',21,'1551',{shootingPlayerId:9007,goalieInNetId:9003,shotType:'slap'}),TP2(52,1,'14:10','05:50','hit',2,'1551',{hittingPlayerId:9004,hitteePlayerId:9007}),
+ TP2(100,2,'13:20','06:40','takeaway',2,'1551',{playerId:9001}),
+ TP2(102,2,'13:30','06:30','penalty',21,'1541',{committedByPlayerId:9005,descKey:'hooking',duration:2,typeCode:'MIN'}),
+ TP2(112,2,'13:40','06:20','shot-on-goal',2,'1541',{shootingPlayerId:9002,goalieInNetId:9008,shotType:'wrist'}),
+ TP2(128,3,'04:00','16:00','hit',2,'1551',{hittingPlayerId:9004,hitteePlayerId:9007}),TP2(150,3,'08:00','12:00','shot-on-goal',2,'1551',{shootingPlayerId:9001,goalieInNetId:9008,shotType:'backhand'}),
+ TP2(200,3,'16:00','04:00','faceoff',21,'1551',{winningPlayerId:9007,losingPlayerId:9001}),
+ TP2(222,3,'18:40','01:20','faceoff',2,'0651',{winningPlayerId:9002,losingPlayerId:9007}),TP2(226,3,'19:10','00:50','shot-on-goal',2,'0651',{shootingPlayerId:9002,goalieInNetId:9008,shotType:'wrist'})];
 const TG=(per,t,team,pid,f,l,strg,gtd,a,h,as)=>({period:per,periodDescriptor:{number:per,periodType:'REG'},timeInPeriod:t,teamAbbrev:{default:team},playerId:pid,name:{default:f[0]+'. '+l},firstName:{default:f},lastName:{default:l},strength:strg,goalsToDate:gtd,awayScore:a,homeScore:h,assists:as.map(x=>({playerId:0,name:{default:x[0]},assistsToDate:x[1]}))});
 const TGOALS=[TG(1,'10:29','NYI',8481711,'Matias','Maccelli','ev',4,1,0,[['M. Schaefer',12],['M. Chaffee',6]]),TG(1,'16:19','COL',8478462,'Nicolas','Roy','pp',5,1,1,[['M. Necas',20],['C. Makar',25]]),
  TG(2,'09:14','COL',8478462,'Nicolas','Roy','ev',6,1,2,[]),TG(2,'13:47','COL',0,'Parker','Kelly','ev',3,1,3,[]),TG(3,'02:30','NYI',0,'Jean-Gabriel','Pageau','ev',9,2,3,[]),
  TG(3,'10:01','COL',8478462,'Nicolas','Roy','pp',7,2,4,[]),TG(3,'13:59','NYI',0,'Matthew','Kessel','ev',2,3,4,[]),TG(3,'19:26','COL',0,'Artturi','Lehkonen','ev',8,3,5,[])];
 // [start second, state, period, clock, intermission, goals shown]
-const TL=[[0,'PRE',1,'20:00',0,0],[8,'LIVE',1,'12:00',0,0],[16,'LIVE',1,'09:31',0,1],[32,'LIVE',1,'03:41',0,2],[44,'LIVE',1,'14:20',1,2],[54,'LIVE',2,'10:46',0,3],[64,'LIVE',2,'06:13',0,4],
- [92,'LIVE',3,'17:30',0,5],[106,'LIVE',3,'09:59',0,6],[116,'LIVE',3,'06:01',0,7],[132,'LIVE',3,'00:34',0,8],[142,'OFF',3,'00:00',0,8],[162,'END']];
+const TL=[[0,'PRE',1,'20:00',0,0],[8,'LIVE',1,'12:00',0,0],[16,'LIVE',1,'09:31',0,1],[64,'LIVE',1,'03:41',0,2],[76,'LIVE',1,'14:20',1,2],[86,'LIVE',2,'10:46',0,3],[96,'LIVE',2,'06:13',0,4],
+ [124,'LIVE',3,'17:30',0,5],[172,'LIVE',3,'09:59',0,6],[182,'LIVE',3,'06:01',0,7],[230,'LIVE',3,'00:34',0,8],[240,'OFF',3,'00:00',0,8],[262,'END']];
 let TEST=null;
 function testGame(){const el=(performance.now()-TEST)/1000;let st=TL[0];for(const r of TL)if(el>=r[0])st=r;
  if(st[1]=='END')return null;const n=st[5],gl=TGOALS.slice(0,n);let a=gl.filter(g=>g.teamAbbrev.default=='NYI').length,h=n-a;let state=st[1];if(state=='WIN'){state='OFF';a=4;h=3;}
@@ -964,8 +966,9 @@ getJSON=async function(p){if(!TEST)return realGet(p);const g=testGame();if(!g){s
  if(p.startsWith('club-schedule'))return {games:[{id:g.id,gameDate:g.gameDate,startTimeUTC:g.startTimeUTC,gameState:(g.gameState=='OFF'&&!g._win)?'OFF':'LIVE',awayTeam:g.awayTeam,homeTeam:g.homeTeam}]};
  if(p.startsWith('score/'))return {games:[g]};if(p.includes('play-by-play')){const el=(performance.now()-TEST)/1000;return {awayTeam:{id:2,abbrev:'NYI'},homeTeam:{id:21,abbrev:'COL'},rosterSpots:TROST,plays:TPLAYS.filter(q=>q._s<=el)};}return {};};
 function resetState(){Object.assign(S,{mode:'boot',game:null,sched:null,schedAt:0,activeId:null,doneId:null,goalsSeen:null,queue:[],scene:null,roster:{}});}
-function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);}
-function stopTest(){TEST=null;resetState();S.gen++;if(DEMO){setTimeout(startTest,3000);return;}setTimeout(()=>poll(S.gen),50);}
+function startTest(){if(TEST)return;try{const c=ac();c.resume&&c.resume();}catch(e){}resetState();TEST=performance.now();S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);}
+function silence(){try{if(window.stopFx)stopFx();}catch(e){}try{const c=ac();c.suspend&&c.suspend();}catch(e){}}
+function stopTest(){TEST=null;resetState();S.gen++;if(DEMO){silence();return;}setTimeout(()=>poll(S.gen),50);}
 window.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey)return;if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
  if(e.key=='Escape'&&!TEST){S.queue=S.queue.filter(q=>!/clip|recap/.test(q.name));if(S.scene&&/clip|recap/.test(S.scene.name))S.scene=null;}if(e.key=='u'||e.key=='U')S.showIp=performance.now();if(e.key=='w'||e.key=='W'){try{ac();}catch(er){}S.preview=performance.now();play('win',20,t=>pump(t),()=>{try{startWin(20);}catch(er){}});}
  if(e.key=='t'||e.key=='T')startTest();if(e.key=='Escape'&&TEST)stopTest();});
@@ -984,14 +987,15 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
    else if(S.mode==='int')intCard(mt);
    else if(S.mode==='final')finalCard(mt);
    else if(S.mode==='next')nextCard(mt);
+   else if(DEMO)waitCard(mt,'JUMBOTRON v3.3','PRESS  ▶ START TEST  BELOW');
    else waitCard(mt,'KANNER KREATIONS','CONNECTING TO THE NHL');
    if(TEST){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T('TEST  ·  REPLAY',W-90,27,'900 15px BS',WHITE,'center',2);}
    if(S.ip&&S.showIp&&now*1000-S.showIp<30000){x.fillStyle='rgba(0,0,0,.85)';x.fillRect(212,250,600,110);x.fillStyle=ORANGE;x.fillRect(212,250,8,110);T('UPDATE FROM YOUR COMPUTER:',232,290,'800 22px BS','rgba(255,255,255,.75)','left',3);T('http://'+S.ip+':8765/update',232,336,'900 32px BS',WHITE,'left',1);}
    if(S.err>=3){x.fillStyle='rgba(0,0,0,.7)';x.fillRect(0,H-30,W,30);T('NO CONNECTION TO NHL — RETRYING',512,H-9,'800 16px BS','#ffd24a','center',3);}}
  }catch(e){console.log('draw problem',e&&e.message);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;}
  requestAnimationFrame(frame);}
-function start(){if(!window.fontsReady){setTimeout(start,100);return;}try{ac();}catch(e){}if(DEMO)startTest();else poll();requestAnimationFrame(frame);window.ready=true;}
-window.addEventListener('message',e=>{if(!DEMO)return;if(e.data==='test'){TEST=null;startTest();}if(e.data==='win'){try{ac();}catch(er){}S.preview=performance.now();play('win',20,t=>pump(t),()=>{try{startWin(20);}catch(er){}});}});
+function start(){if(!window.fontsReady){setTimeout(start,100);return;}try{ac();}catch(e){}if(!DEMO)poll();requestAnimationFrame(frame);window.ready=true;}
+window.addEventListener('message',e=>{if(!DEMO)return;if(e.data==='stop'){stopTest();return;}if(e.data==='test'){silence();TEST=null;startTest();}if(e.data==='win'){try{const c=ac();c.resume&&c.resume();}catch(er){}S.preview=performance.now();play('win',20,t=>pump(t),()=>{try{startWin(20);}catch(er){}});}});
 start();
 })();
 </script>
