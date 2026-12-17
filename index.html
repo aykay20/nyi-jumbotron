@@ -1036,11 +1036,20 @@ function goalCeleb(t,info,kind){const win=kind==='WIN',BPM=128/60,b=t*BPM,beat=M
  ticker(0,46,tick,120,t,BLACK,WHITE);ticker(H-46,46,tick,-120,t,ORANGE,WHITE);
  const fin=Math.max(0,Math.min(1,(t-0)/0.4));if(fin<1){x.fillStyle=`rgba(255,255,255,${1-fin})`;x.fillRect(0,0,W,H);}}
 
+
+// ===== full-screen video scene (the Islanders goal animation stays on the Pi only, in media/) =====
+function playFileScene(name,src,dur,startAt){const sc={name,dur,done:false};let v=null;
+ sc.onStart=()=>{try{v=document.createElement('video');v.src=BASE+src;v.muted=true;v.playsInline=true;v.preload='auto';
+  Object.assign(v.style,{position:'fixed',left:0,top:0,width:'100vw',height:'100vh',objectFit:'cover',background:'#000',zIndex:6});
+  v.onerror=()=>{sc.done=true;if(v){v.remove();v=null;}};v.onended=()=>{sc.done=true;};
+  v.addEventListener('loadedmetadata',()=>{try{v.currentTime=startAt||0;}catch(e){}},{once:true});document.body.appendChild(v);v.play().catch(()=>{sc.done=true;});}catch(e){sc.done=true;}};
+ sc.fn=t=>{x.fillStyle='#00368a';x.fillRect(0,0,W,H);};sc.cleanup=()=>{if(v){v.pause();v.remove();v=null;}};S.queue.push(sc);}
+
 // ---- scenes queued for big moments ----
 function play(name,dur,fn,onStart){S.queue.push({name,dur,fn,onStart});}
 function nyiGoal(info,gl){play('goal',4.2,t=>goalFull(t,TEAM),()=>{led('horn');try{ac();clearInterval(hornTimer);horn.volume=1;horn.currentTime=0;horn.play().catch(()=>{});}catch(e){}});
- play('celebrate',26,t=>goalCeleb(t,info,'GOAL'));
  play('scorer',7.5,t=>scorerCard(t,info));
+ playFileScene('celebrate','media/goal.mp4',26,0);
  if(TEST){const V0=(typeof VIZ!=='undefined')?VIZ:null;if(!S.testVizShown&&V0){S.testVizShown=true;queueViz(V0,info);}}else if(gl)findReplay(S.activeId,gl,info,9);}
 function oppGoal(info){play('opp',7,t=>scorerCard(t,info),()=>{led('opp');try{if(window.stopFx)stopFx();oppSnd.currentTime=0;oppSnd.play().catch(()=>{});}catch(e){}});}
 
@@ -1157,6 +1166,7 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
  try{
   if(!S.scene&&S.queue.length){S.scene=S.queue.shift();S.sceneT0=now;try{S.scene.onStart&&S.scene.onStart();}catch(e){}}
   if(!S.scene||S.scene.name!=='clip')hideFrame();
+  if(S.scene&&((now-S.sceneT0)>=S.scene.dur||S.scene.done)&&S.scene.cleanup){try{S.scene.cleanup();}catch(e){}S.scene.cleanup=null;}
   if(S.scene){const st=now-S.sceneT0;if(st<S.scene.dur&&!S.scene.done){S.scene.fn(st);if(TEST||(S.preview&&now*1000-S.preview<21000)){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T(TEST?'TEST  ·  REPLAY':'PREVIEW',W-90,27,'900 15px BS',WHITE,'center',2);}}else{S.scene=null;}}
   if(!S.scene&&S.mode==='live'&&S.game){led(S.game.pen?(S.game.pen.adv===TEAM?'pp':'pk'):S.game.en?'en':'idle');}
   if(!S.scene){if(S.mode!==lastMode){lastMode=S.mode;modeAt=now;}const mt=now-modeAt;
