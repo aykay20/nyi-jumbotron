@@ -799,13 +799,15 @@ function situation(pbp,G){const plays=pbp.plays||[];let sc=null;for(let i=plays.
     pos:{C:'CENTER',L:'LEFT WING',R:'RIGHT WING',D:'DEFENSE',G:'GOALIE'}[r.positionCode]||'',infr:up(String(d.descKey||'PENALTY').replace(/-/g,' ')),mins:dur,
     at:ORD((p.periodDescriptor&&p.periodDescriptor.number)||1)+'  ·  '+nm(p.timeInPeriod),pct:'',pctLbl:'',img:r.headshot?img(r.headshot):null};
    G.run=run;break;}}}
-function usePbp(pbp,G,seed){(pbp.rosterSpots||[]).forEach(r=>{S.roster[r.playerId]=r;});
+function usePbp(pbp,G,seed){S.pbp=pbp;(pbp.rosterSpots||[]).forEach(r=>{S.roster[r.playerId]=r;});
+ {const pl=pbp.plays||[];const lst=pl[pl.length-1];if(lst&&lst.typeDescKey==='stoppage'){const d=lst.details||{};const why=String(d.reason||'')+' '+String(d.secondaryReason||'');
+  if(/tv/i.test(why)&&lst.eventId!==S.tvSeen){const first=seed;S.tvSeen=lst.eventId;if(!first){loadInfo(true);play('tv-stats',9,t=>gameStatsCard(t));play('tv-scores',9,t=>scoresCard(t));play('tv-stand',9,t=>standingsCard(t));}}}}
  const plays=pbp.plays||[];const rows=[];for(let i=plays.length-1;i>=0&&rows.length<4;i--){const r=playRow(pbp,plays[i]);if(r&&r[3])rows.push(r);}
  if(rows.length)G.plays=rows;situation(pbp,G);
  // a new penalty: full-screen penalty card first
  const pens=plays.filter(p=>p.typeDescKey==='penalty');const last=pens[pens.length-1];
  if(seed||S.penSeen==null){S.penSeen=last?last.eventId:0;}
- else if(last&&last.eventId!==S.penSeen){S.penSeen=last.eventId;if(G.pen){const g0=Object.assign({},G);play('pen',6,t=>penFull(g0,t));}}
+ else if(last&&last.eventId!==S.penSeen){S.penSeen=last.eventId;if(G.pen){const g0=Object.assign({},G);play('pen',6,t=>penFull(g0,t),()=>{if(g0.pen.adv===TEAM)sndPowerPlay();else sndPenaltyKill();led(g0.pen.adv===TEAM?'pp':'pk');});}}
  const top=G.plays[0]?G.plays[0].join('|'):'';if(top!==S.feedTop){S.feedTop=top;S.feedAt=performance.now()/1000;}}
 
 // ===== GOAL REPLAY (3D puck tracking) for Islanders goals =====
@@ -871,12 +873,128 @@ async function recap(gameId){try{const {goals,L}=await landingGoals(gameId);cons
   play('recap-close',6,t=>cardScene('FINAL',(sc[0]>sc[1])===(ab(a)===TEAM)?'ISLANDERS WIN':'',sc,t));}catch(e){console.log('recap problem',e&&e.message);}}
 function lastGameId(){if(S.doneId)return S.doneId;const g=((S.sched&&S.sched.games)||[]).filter(x=>['FINAL','OFF'].includes(x.gameState)).sort((a,b)=>new Date(b.startTimeUTC)-new Date(a.startTimeUTC))[0];return g&&g.id;}
 
+
+// ===== VERSION 4: boot screen, game day, leaders, standings, scores, game stats, TV timeouts, sounds, LEDs =====
+const BASE=DEMO?'../':'';
+// ---- LED hooks (the light strips answer once they are wired; until then the helper ignores these) ----
+let LEDFX='';function led(fx){if(DEMO||fx===LEDFX)return;LEDFX=fx;fetch('/led?fx='+fx).catch(()=>{});}
+// ---- synthesized sounds: power play, penalty kill, end of period ----
+function tone(f0,f1,t0,dur,type,vol){try{ac();if(!AC)return;const o=AC.createOscillator(),g=AC.createGain(),lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2400;
+ o.type=type;o.frequency.setValueAtTime(f0,AC.currentTime+t0);o.frequency.linearRampToValueAtTime(f1,AC.currentTime+t0+dur);
+ g.gain.setValueAtTime(0,AC.currentTime+t0);g.gain.linearRampToValueAtTime(vol,AC.currentTime+t0+.03);g.gain.setValueAtTime(vol,AC.currentTime+t0+dur-.08);g.gain.linearRampToValueAtTime(0,AC.currentTime+t0+dur);
+ o.connect(lp);lp.connect(g);g.connect(AC.destination);o.start(AC.currentTime+t0);o.stop(AC.currentTime+t0+dur+.05);}catch(e){}}
+function sndPowerPlay(){[[392,0],[523,.16],[659,.32],[784,.48]].forEach(([f,t])=>{tone(f,f,t,t<.4?.16:.7,'sawtooth',.16);tone(f/2,f/2,t,t<.4?.16:.7,'square',.06);});}
+function sndPenaltyKill(){tone(220,196,0,.5,'sawtooth',.14);tone(196,165,.55,.8,'sawtooth',.14);}
+function sndPeriodEnd(){tone(170,170,0,2.4,'square',.22);tone(255,255,0,2.4,'sawtooth',.12);}
+
+// ---- boot: the light-trace wordmark video (option C), then the Kanner Kreations card ----
+let BV=null;function playBoot(){const sc={name:'boot',dur:9,done:false};
+ sc.onStart=()=>{try{BV=document.createElement('video');BV.src=BASE+'videos/boot.mp4';BV.muted=true;BV.playsInline=true;
+  Object.assign(BV.style,{position:'fixed',left:0,top:0,width:'100vw',height:'100vh',objectFit:'contain',background:'#000',zIndex:6});document.body.appendChild(BV);
+  BV.onended=()=>{BV.remove();BV=null;sc.dur=Math.min(sc.dur,(performance.now()/1000-S.sceneT0)+2.2);};BV.onerror=()=>{if(BV){BV.remove();BV=null;}};BV.play().catch(()=>{if(BV){BV.remove();BV=null;}});}catch(e){}};
+ const SPL=new Image();SPL.src=BASE+'img/splash.png';
+ sc.fn=t=>{x.fillStyle='#000';x.fillRect(0,0,W,H);if(!BV&&SPL.complete&&SPL.naturalWidth){x.globalAlpha=Math.min(1,Math.max(0,(t-.2)/.6));x.drawImage(SPL,0,0,W,H);x.globalAlpha=1;}};
+ S.queue.unshift(sc);}
+
+// ---- data for the info screens ----
+const INFO={stand:null,stats:null,scores:null,at:0,sat:0};
+async function loadInfo(force){const now=Date.now();
+ try{if(force||!INFO.stand||now-INFO.at>30*60e3){INFO.stand=await getJSON('standings/now');INFO.stats=await getJSON('club-stats/'+TEAM+'/now');INFO.at=now;}}catch(e){console.log('info problem',e&&e.message);}
+ try{if(force||!INFO.scores||now-INFO.sat>120e3){INFO.scores=await getJSON('score/now');INFO.sat=now;}}catch(e){}}
+function standRow(ab0){return ((INFO.stand&&INFO.stand.standings)||[]).find(r=>nm(r.teamAbbrev)===ab0);}
+function recStr(r){return r?`${r.wins}-${r.losses}-${r.otLosses}`:'';}
+function skaters(){return (INFO.stats&&INFO.stats.skaters)||[];}
+function topBy(k){return skaters().slice().sort((a,b)=>(b[k]||0)-(a[k]||0)||(b.points||0)-(a.points||0))[0];}
+const POSN={C:'CENTER',L:'LEFT WING',R:'RIGHT WING',D:'DEFENSE',G:'GOALIE'};
+
+// common frame: Islanders blue, orange rule, title bar
+function infoFrame(t,title,sub){const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0a5aa8');g.addColorStop(1,'#002a5a');x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.save();x.globalAlpha=.08;for(let i=-H;i<W;i+=46){x.fillStyle=WHITE;x.beginPath();x.moveTo(i,0);x.lineTo(i+18,0);x.lineTo(i+18+H,H);x.lineTo(i+H,H);x.fill();}x.restore();
+ const p=k(t,0,.45,o3);x.fillStyle=BLACK;x.fillRect(0,0,W*p,76);x.fillStyle=ORANGE;x.fillRect(0,76,W*p,5);
+ x.globalAlpha=p;logo(TEAM,46,38,24);T(title,84,50,'900 32px BS',WHITE,'left',3);if(sub)T(sub,W-28,48,'800 18px BS','rgba(255,255,255,.75)','right',3);x.globalAlpha=1;}
+function photoBox(url,bx,by,bw,bh){x.fillStyle=WHITE;x.fillRect(bx-8,by-8,bw+16,bh+16);x.fillStyle='#0d3d74';x.fillRect(bx,by,bw,bh);
+ const im=url?img(url):null;if(im&&im.complete&&im.naturalWidth){const sc=1.25*Math.max(bw/im.naturalWidth,bh/im.naturalHeight);x.save();x.beginPath();x.rect(bx,by,bw,bh);x.clip();
+  x.drawImage(im,bx+bw/2-im.naturalWidth*sc/2,by+bh-im.naturalHeight*sc+24,im.naturalWidth*sc,im.naturalHeight*sc);x.restore();}
+ else{x.fillStyle='#2a3a4e';x.beginPath();x.ellipse(bx+bw/2,by+bh*.38,bw*.18,bh*.16,0,0,7);x.fill();x.beginPath();x.ellipse(bx+bw/2,by+bh+10,bw*.42,bh*.3,0,Math.PI,0);x.fill();}
+ x.fillStyle=ORANGE;x.fillRect(bx-8,by+bh+8,bw+16,8);}
+
+function featuredCard(t){const p0=topBy('points');infoFrame(t,'GAME DAY','FEATURED PLAYER');if(!p0){T('LOADING…',W/2,H/2,'900 30px BS',WHITE,'center',3);return;}
+ const a=k(t,.25,.5,o3);x.save();x.translate(-60*(1-a),0);x.globalAlpha=a;photoBox(p0.headshot,64,118,300,400);x.restore();
+ const b=k(t,.45,.5,o3);x.globalAlpha=b;x.save();x.translate(40*(1-b),0);
+ T(up(nm(p0.firstName)),420,170,'800 34px BS','rgba(255,255,255,.85)','left',4);
+ const ln=up(nm(p0.lastName)),fs=Math.min(96,96*560/TW(ln,'900 96px BS',1));T(ln,416,170+fs,`900 ${fs}px BS`,WHITE,'left',1);
+ T(POSN[p0.positionCode]||'',420,300,'800 22px BS',ORANGE,'left',4);
+ const cells=[['GP',p0.gamesPlayed],['G',p0.goals],['A',p0.assists],['PTS',p0.points],['+/-',(p0.plusMinus>0?'+':'')+(p0.plusMinus??0)]];
+ cells.forEach(([lb,v],i)=>{const cx=420+i*112;x.fillStyle=i==3?ORANGE:'rgba(0,0,0,.45)';x.fillRect(cx,350,100,110);T(String(v??0),cx+50,420,'900 50px BS',WHITE,'center',1);T(lb,cx+50,448,'800 15px BS','rgba(255,255,255,.8)','center',3);});
+ T('TEAM POINTS LEADER  ·  THIS SEASON',420,500,'800 16px BS','rgba(255,255,255,.7)','left',3);x.restore();x.globalAlpha=1;}
+
+function leadersCard(t){infoFrame(t,'ISLANDERS LEADERS','THIS SEASON');
+ const g=((INFO.stats&&INFO.stats.goalies)||[]).slice().sort((a,b)=>(b.gamesStarted||0)-(a.gamesStarted||0))[0];
+ const cols=[['GOALS',topBy('goals'),'goals'],['ASSISTS',topBy('assists'),'assists'],['POINTS',topBy('points'),'points'],['GOALIE',g,'wins']];
+ cols.forEach(([lb,p0,key],i)=>{const a=k(t,.2+i*.12,.45,o3);const cx=34+i*248;x.globalAlpha=a;x.save();x.translate(0,30*(1-a));
+  x.fillStyle='rgba(0,0,0,.42)';x.fillRect(cx,104,232,456);x.fillStyle=ORANGE;x.fillRect(cx,104,232,40);T(lb,cx+116,132,'900 22px BS',WHITE,'center',4);
+  if(p0){photoBox(p0.headshot,cx+36,166,160,190);T(up(nm(p0.firstName)),cx+116,404,'800 17px BS','rgba(255,255,255,.8)','center',3);
+   const ln=up(nm(p0.lastName)),fs=Math.min(30,30*210/TW(ln,'900 30px BS',1));T(ln,cx+116,438,`900 ${fs}px BS`,WHITE,'center',1);
+   if(key==='wins'){T(String(p0.wins??0),cx+116,510,'900 58px BS',WHITE,'center',1);T('WINS  ·  '+(p0.savePercentage!=null?(+p0.savePercentage).toFixed(3).replace(/^0/,''):'—')+' SV%',cx+116,542,'800 15px BS','rgba(255,255,255,.8)','center',2);}
+   else{T(String(p0[key]??0),cx+116,516,'900 64px BS',WHITE,'center',1);}}
+  x.restore();});x.globalAlpha=1;}
+
+function standingsCard(t){const rows=((INFO.stand&&INFO.stand.standings)||[]).filter(r=>r.divisionAbbrev==='M').sort((a,b)=>(a.divisionSequence||0)-(b.divisionSequence||0)).slice(0,8);
+ infoFrame(t,'METROPOLITAN DIVISION','STANDINGS');if(!rows.length){T('LOADING…',W/2,H/2,'900 30px BS',WHITE,'center',3);return;}
+ const X0=60,Y0=104,RH=54,C=[[560,'GP','gamesPlayed'],[650,'W','wins'],[730,'L','losses'],[810,'OTL','otLosses'],[920,'PTS','points']];
+ C.forEach(([cx,lb])=>T(lb,cx,Y0+24,'800 16px BS','rgba(255,255,255,.7)','center',3));
+ rows.forEach((r,i)=>{const a=k(t,.25+i*.06,.4,o3),y=Y0+40+i*RH,me=nm(r.teamAbbrev)===TEAM;x.globalAlpha=a;
+  x.fillStyle=me?ORANGE:(i%2?'rgba(0,0,0,.28)':'rgba(0,0,0,.42)');x.fillRect(X0,y,W-2*X0,RH-6);
+  T(String(r.divisionSequence||i+1),X0+28,y+34,'900 24px BS',WHITE,'center',1);const ab0=nm(r.teamAbbrev);th(ab0);wantLogo({abbrev:ab0,logo:r.teamLogo});logo(ab0,X0+84,y+24,19);
+  T(up(nm(r.teamCommonName)||ab0),X0+120,y+34,'900 24px BS',WHITE,'left',2);
+  C.forEach(([cx,,kk])=>T(String(r[kk]??''),cx,y+34,kk==='points'?'900 26px BS':'800 22px BS',WHITE,'center',1));});x.globalAlpha=1;}
+
+function gameLine(g){const a=g.awayTeam||{},h=g.homeTeam||{},st=g.gameState;let s;
+ if(['FUT','PRE'].includes(st)){s=new Date(g.startTimeUTC).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}).replace(' ','');}
+ else if(['FINAL','OFF'].includes(st)){const pt=g.periodDescriptor&&g.periodDescriptor.periodType;s='FINAL'+(pt=='OT'?'/OT':pt=='SO'?'/SO':'');}
+ else{s=(g.clock&&g.clock.inIntermission)?'INT':(ORD((g.periodDescriptor&&g.periodDescriptor.number)||g.period||1)+' '+clockText(g.clock));}
+ return {a:ab(a),h:ab(h),as:a.score,hs:h.score,s,live:!['FUT','PRE','FINAL','OFF'].includes(st)};}
+function scoresCard(t){const gs=((INFO.scores&&INFO.scores.games)||[]).filter(g=>ab(g.awayTeam)!==TEAM&&ab(g.homeTeam)!==TEAM).slice(0,8);
+ infoFrame(t,'AROUND THE NHL','TODAY');if(!gs.length){T('NO OTHER GAMES TODAY',W/2,H/2+10,'900 30px BS',WHITE,'center',3);return;}
+ gs.forEach((g,i)=>{wantLogo(g.awayTeam);wantLogo(g.homeTeam);const L=gameLine(g),col=i%2,row=Math.floor(i/2),bx=48+col*472,by=104+row*116,a=k(t,.2+i*.05,.4,o3);x.globalAlpha=a;
+  x.fillStyle='rgba(0,0,0,.42)';x.fillRect(bx,by,456,104);x.fillStyle=L.live?'#d11':'rgba(255,255,255,.18)';x.fillRect(bx,by,6,104);
+  [[L.a,L.as,by+38],[L.h,L.hs,by+86]].forEach(([tb,sc,yy])=>{th(tb);logo(tb,bx+38,yy-10,15);T(tb,bx+66,yy,'900 26px BS',WHITE,'left',2);if(sc!=null&&L.s.indexOf(':')<0||L.live||/FINAL/.test(L.s))T(String(sc??''),bx+250,yy,'900 30px BS',WHITE,'right',1);});
+  T(L.s,bx+440,by+62,'800 20px BS',L.live?'#ffd24a':'rgba(255,255,255,.85)','right',2);});x.globalAlpha=1;}
+
+function teamStats(){const pbp=S.pbp;if(!pbp||!S.game)return null;const plays=pbp.plays||[];const A=S.game.away.ab,Hh=S.game.home.ab;
+ const z=()=>({HITS:0,FACEOFFS:0,BLOCKS:0,GIVEAWAYS:0,TAKEAWAYS:0,PIM:0});const st={[A]:z(),[Hh]:z()};
+ plays.forEach(p=>{const d=p.details||{},tm=teamOf(pbp,d.eventOwnerTeamId);if(!st[tm])return;const ty=p.typeDescKey;
+  if(ty=='hit')st[tm].HITS++;else if(ty=='faceoff')st[tm].FACEOFFS++;else if(ty=='blocked-shot')st[tm].BLOCKS++;else if(ty=='giveaway')st[tm].GIVEAWAYS++;else if(ty=='takeaway')st[tm].TAKEAWAYS++;else if(ty=='penalty')st[tm].PIM+=(d.duration||2);});
+ return {A,H:Hh,st};}
+function gameStatsCard(t){const G=S.game;infoFrame(t,'GAME STATS',G?`${G.away.ab}  ${G.away.score}   ·   ${G.home.ab}  ${G.home.score}`:'');if(!G)return;
+ const ts=teamStats();const rows=[['SHOTS ON GOAL',G.away.sog,G.home.sog]];
+ if(ts){const fa=ts.st[ts.A].FACEOFFS,fh=ts.st[ts.H].FACEOFFS,tot=fa+fh||1;rows.push(['FACEOFF %',Math.round(fa/tot*100)+'%',Math.round(fh/tot*100)+'%']);
+  ['HITS','BLOCKS','TAKEAWAYS','GIVEAWAYS','PIM'].forEach(kk=>rows.push([kk==='PIM'?'PENALTY MINUTES':kk==='BLOCKS'?'BLOCKED SHOTS':kk,ts.st[ts.A][kk],ts.st[ts.H][kk]]));}
+ logo(G.away.ab,230,128,30);logo(G.home.ab,W-230,128,30);T(G.away.ab,290,138,'900 28px BS',WHITE,'left',2);T(G.home.ab,W-290,138,'900 28px BS',WHITE,'right',2);
+ rows.forEach(([lb,a,h],i)=>{const y=180+i*56,p=k(t,.25+i*.07,.4,o3);x.globalAlpha=p;x.fillStyle=i%2?'rgba(0,0,0,.28)':'rgba(0,0,0,.42)';x.fillRect(120,y,W-240,48);
+  T(String(a),230,y+35,'900 30px BS',WHITE,'center',1);T(String(h),W-230,y+35,'900 30px BS',WHITE,'center',1);T(lb,W/2,y+32,'800 19px BS','rgba(255,255,255,.85)','center',4);});x.globalAlpha=1;}
+
+function matchupCard(t){const g=S.next||(S.game&&S.game.raw);if(!g){featuredCard(t);return;}const A=ab(g.awayTeam),Hm=ab(g.homeTeam);G_AWAY=A;G_HOME=Hm;
+ halves({away:{ab:A},home:{ab:Hm}},t);x.fillStyle='rgba(0,6,18,.35)';x.fillRect(0,0,W,H);
+ x.fillStyle=BLACK;x.fillRect(262,40,500,60);x.fillStyle=ORANGE;x.fillRect(262,100,500,5);T("TONIGHT'S MATCHUP",512,82,'900 34px BS',WHITE,'center',5);
+ [[A,250],[Hm,W-250]].forEach(([tb,cx],i)=>{const r=standRow(tb),a=k(t,.3+i*.15,.5,o3);x.globalAlpha=a;const n=th(tb).name,fs=Math.min(50,50*360/TW(n,'900 50px BS',2));
+  x.save();x.shadowColor='rgba(0,0,0,.7)';x.shadowBlur=16;T(n,cx,230,`900 ${fs}px BS`,WHITE,'center',2);x.restore();
+  if(r){T(recStr(r),cx,300,'900 54px BS',WHITE,'center',2);T('W-L-OTL',cx,328,'800 15px BS','rgba(255,255,255,.75)','center',4);
+   T(`${r.points} PTS  ·  ${ORD(r.divisionSequence||0)} ${up(r.divisionName||'')}`,cx,380,'800 19px BS',WHITE,'center',2);
+   T(`LAST 10: ${r.l10Wins}-${r.l10Losses}-${r.l10OtLosses}   ·   STREAK ${r.streakCode||''}${r.streakCount||''}`,cx,414,'800 17px BS','rgba(255,255,255,.85)','center',2);}});
+ x.globalAlpha=1;const ldr=topBy('points');if(ldr){x.fillStyle=BLACK;x.fillRect(212,470,600,70);x.fillStyle=ORANGE;x.fillRect(212,470,8,70);
+  T('ISLANDERS TOP SCORER',236,498,'800 15px BS','rgba(255,255,255,.7)','left',3);T(up(nm(ldr.firstName)+' '+nm(ldr.lastName))+`   ${ldr.goals} G · ${ldr.assists} A · ${ldr.points} PTS`,236,528,'900 22px BS',WHITE,'left',1);}}
+
+// rotation helper: list of [seconds, drawFn]
+window.JUMBO_CARDS={featuredCard:t=>featuredCard(t),leadersCard:t=>leadersCard(t),standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),gameStatsCard:t=>gameStatsCard(t),matchupCard:t=>matchupCard(t)};
+function rotate(list,mt){const tot=list.reduce((a,b)=>a+b[0],0);let r=mt%tot;for(const [d,f] of list){if(r<d){f(r);return;}r-=d;}}
+
 // ---- scenes queued for big moments ----
 function play(name,dur,fn,onStart){S.queue.push({name,dur,fn,onStart});}
-function nyiGoal(info,gl){play('goal',4.2,t=>goalFull(t,TEAM),()=>{try{ac();clearInterval(hornTimer);horn.volume=1;horn.currentTime=0;horn.play().catch(()=>{});}catch(e){}});
+function nyiGoal(info,gl){play('goal',4.2,t=>goalFull(t,TEAM),()=>{led('horn');try{ac();clearInterval(hornTimer);horn.volume=1;horn.currentTime=0;horn.play().catch(()=>{});}catch(e){}});
  play('scorer',7.5,t=>scorerCard(t,info));
  if(TEST){const V0=(typeof VIZ!=='undefined')?VIZ:null;if(!S.testVizShown&&V0){S.testVizShown=true;queueViz(V0,info);}}else if(gl)findReplay(S.activeId,gl,info,9);}
-function oppGoal(info){play('opp',7,t=>scorerCard(t,info),()=>{try{if(window.stopFx)stopFx();oppSnd.currentTime=0;oppSnd.play().catch(()=>{});}catch(e){}});}
+function oppGoal(info){play('opp',7,t=>scorerCard(t,info),()=>{led('opp');try{if(window.stopFx)stopFx();oppSnd.currentTime=0;oppSnd.play().catch(()=>{});}catch(e){}});}
 
 S.gen=0;
 async function poll(gen){if(gen===undefined)gen=S.gen;if(gen!==S.gen)return;S.lastPoll=Date.now();
@@ -896,16 +1014,18 @@ async function poll(gen){if(gen===undefined)gen=S.gen;if(gen!==S.gen)return;S.la
    else if(G.goals.length>S.goalsSeen){if(G.goals.some(g=>!S.roster[g.playerId]))await loadRoster(game.id);
     const fresh=G.goals.slice(S.goalsSeen);if(fresh.length<=2)for(const gl of fresh){const info=goalInfo(gl,G);if(info.team===TEAM)nyiGoal(info,gl);else oppGoal(info);}S.goalsSeen=G.goals.length;}
    else if(G.goals.length<S.goalsSeen)S.goalsSeen=G.goals.length; // goal taken back
-   if(['FINAL','OFF'].includes(G.state)){const wasLive=S.mode==='live'||S.mode==='int';S.doneId=game.id;if(S.next&&S.next.id===game.id)S.next=null;S.game=G;S.mode='final';S.activeId=null;S.finalAt=Date.now();S.schedAt=0;
+   if(['FINAL','OFF'].includes(G.state)){const wasLive=S.mode==='live'||S.mode==='int';if(wasLive){sndPeriodEnd();led(won(G)?'win':'idle');loadInfo(true);}S.doneId=game.id;if(S.next&&S.next.id===game.id)S.next=null;S.game=G;S.mode='final';S.activeId=null;S.finalAt=Date.now();S.schedAt=0;
     if((wasLive||(game._win&&!S.testWinShown))&&won(G)&&((S.testWinShown=true)))play('win',30,t=>pump(t),()=>{try{ac();startWin(30);}catch(e){}});
     if(wasLive&&!TEST)setTimeout(()=>recap(game.id),5*60e3);} // the recap waits 5 minutes: clips need time to appear on NHL.com
    else{const was=S.mode;S.game=G;S.mode=['PRE','FUT'].includes(G.state)?'pre':(G.inInt?'int':'live');if(S.mode==='pre')S.next=game;
+    if(S.mode==='int'&&was==='live'){sndPeriodEnd();led('idle');loadInfo(true);}
     if(S.mode==='int'&&was==='live'&&!TEST)intermissionReplays(game.id,(G.pd&&G.pd.number)||1);}
   }else if(done&&(Date.now()-new Date(done.startTimeUTC))<8*3600e3){
    if(S.mode!=='final'||!S.game){const day=(done.gameDate||'').slice(0,10);let game=done;try{const sc=await getJSON('score/'+day);game=(sc.games||[]).find(x=>x.id==done.id)||done;}catch(e){}
     const G=buildG(game);wantLogo(game.awayTeam);wantLogo(game.homeTeam);G_AWAY=G.away.ab;G_HOME=G.home.ab;S.game=G;S.mode='final';}
   }else{S.game=null;S.mode='next';}
   S.err=0;S.lastOK=Date.now();if(!TEST)fetch('/mode?m='+S.mode).catch(()=>{});
+  if(['next','pre','int','final'].includes(S.mode))loadInfo(false);
  }catch(e){if(gen!==S.gen)return;S.err++;console.log('feed problem',e&&e.message);}
  if(gen===S.gen)setTimeout(()=>poll(gen),TEST?1000:(['live','int','pre'].includes(S.mode)?POLL_LIVE:POLL_IDLE));
 }
@@ -945,7 +1065,7 @@ const TPLAYS=[TP2(9,1,'08:00','12:00','faceoff',2,'1551',{winningPlayerId:9001,l
  TP2(100,2,'13:20','06:40','takeaway',2,'1551',{playerId:9001}),
  TP2(102,2,'13:30','06:30','penalty',21,'1541',{committedByPlayerId:9005,descKey:'hooking',duration:2,typeCode:'MIN'}),
  TP2(112,2,'13:40','06:20','shot-on-goal',2,'1541',{shootingPlayerId:9002,goalieInNetId:9008,shotType:'wrist'}),
- TP2(128,3,'04:00','16:00','hit',2,'1551',{hittingPlayerId:9004,hitteePlayerId:9007}),TP2(150,3,'08:00','12:00','shot-on-goal',2,'1551',{shootingPlayerId:9001,goalieInNetId:9008,shotType:'backhand'}),
+ TP2(128,3,'04:00','16:00','hit',2,'1551',{hittingPlayerId:9004,hitteePlayerId:9007}),TP2(140,3,'05:10','14:50','stoppage',0,'1551',{reason:'puck-in-netting',secondaryReason:'tv-timeout'}),TP2(150,3,'08:00','12:00','shot-on-goal',2,'1551',{shootingPlayerId:9001,goalieInNetId:9008,shotType:'backhand'}),
  TP2(200,3,'16:00','04:00','faceoff',21,'1551',{winningPlayerId:9007,losingPlayerId:9001}),
  TP2(222,3,'18:40','01:20','faceoff',2,'0651',{winningPlayerId:9002,losingPlayerId:9007}),TP2(226,3,'19:10','00:50','shot-on-goal',2,'0651',{shootingPlayerId:9002,goalieInNetId:9008,shotType:'wrist'})];
 const TG=(per,t,team,pid,f,l,strg,gtd,a,h,as)=>({period:per,periodDescriptor:{number:per,periodType:'REG'},timeInPeriod:t,teamAbbrev:{default:team},playerId:pid,name:{default:f[0]+'. '+l},firstName:{default:f},lastName:{default:l},strength:strg,goalsToDate:gtd,awayScore:a,homeScore:h,assists:as.map(x=>({playerId:0,name:{default:x[0]},assistsToDate:x[1]}))});
@@ -955,6 +1075,14 @@ const TGOALS=[TG(1,'10:29','NYI',8481711,'Matias','Maccelli','ev',4,1,0,[['M. Sc
 // [start second, state, period, clock, intermission, goals shown]
 const TL=[[0,'PRE',1,'20:00',0,0],[8,'LIVE',1,'12:00',0,0],[16,'LIVE',1,'09:31',0,1],[64,'LIVE',1,'03:41',0,2],[76,'LIVE',1,'14:20',1,2],[86,'LIVE',2,'10:46',0,3],[96,'LIVE',2,'06:13',0,4],
  [124,'LIVE',3,'17:30',0,5],[172,'LIVE',3,'09:59',0,6],[182,'LIVE',3,'06:01',0,7],[230,'LIVE',3,'00:34',0,8],[240,'OFF',3,'00:00',0,8],[262,'END']];
+const TS=(ab0,nm0,seq,gp,w,l,o,pts)=>({teamAbbrev:{default:ab0},teamCommonName:{default:nm0},divisionAbbrev:'M',divisionName:'Metropolitan',divisionSequence:seq,gamesPlayed:gp,wins:w,losses:l,otLosses:o,points:pts,l10Wins:5,l10Losses:4,l10OtLosses:1,streakCode:'W',streakCount:2});
+const TSTAND={standings:[TS('WSH','Capitals',1,34,22,9,3,47),TS('CAR','Hurricanes',2,33,21,10,2,44),TS('NJD','Devils',3,35,19,12,4,42),TS('NYI','Islanders',4,34,15,12,7,37),TS('PIT','Penguins',5,34,15,14,5,35),TS('NYR','Rangers',6,33,15,15,3,33),TS('PHI','Flyers',7,34,13,15,6,32),TS('CBJ','Blue Jackets',8,33,12,17,4,28),
+ Object.assign(TS('COL','Avalanche',2,34,21,10,3,45),{divisionAbbrev:'C',divisionName:'Central'})]};
+const TK=(id,f,l,pos,gp,g,a,pm)=>({playerId:id,headshot:'https://assets.nhle.com/mugs/nhl/20262027/NYI/'+id+'.png',firstName:{default:f},lastName:{default:l},positionCode:pos,gamesPlayed:gp,goals:g,assists:a,points:g+a,plusMinus:pm});
+const TSTATS={skaters:[TK(8478445,'Mathew','Barzal','C',34,9,22,4),TK(8477937,'Bo','Horvat','C',34,16,12,2),TK(8481711,'Matias','Maccelli','L',34,6,14,-1),TK(8480865,'Noah','Dobson','D',34,3,19,-3)],
+ goalies:[{playerId:8478009,headshot:'https://assets.nhle.com/mugs/nhl/20262027/NYI/8478009.png',firstName:{default:'Ilya'},lastName:{default:'Sorokin'},gamesStarted:22,wins:12,savePercentage:.912}]};
+const TO=(a,as,h,hs,st,per,clk)=>({awayTeam:{abbrev:a,score:as},homeTeam:{abbrev:h,score:hs},gameState:st,period:per,periodDescriptor:{number:per,periodType:'REG'},clock:{timeRemaining:clk,inIntermission:false},startTimeUTC:'2026-12-18T00:00:00Z'});
+const TOTHER=[TO('BOS',2,'TOR',3,'LIVE',2,'08:41'),TO('NYR',1,'PHI',1,'LIVE',3,'15:02'),TO('VGK',4,'SEA',2,'FINAL',3,'00:00'),TO('EDM',0,'CGY',0,'FUT',1,'20:00'),TO('DAL',3,'MIN',2,'FINAL',3,'00:00'),TO('TBL',1,'FLA',2,'LIVE',1,'04:10')];
 let TEST=null;
 function testGame(){const el=(performance.now()-TEST)/1000;let st=TL[0];for(const r of TL)if(el>=r[0])st=r;
  if(st[1]=='END')return null;const n=st[5],gl=TGOALS.slice(0,n);let a=gl.filter(g=>g.teamAbbrev.default=='NYI').length,h=n-a;let state=st[1];if(state=='WIN'){state='OFF';a=4;h=3;}
@@ -964,10 +1092,11 @@ function testGame(){const el=(performance.now()-TEST)/1000;let st=TL[0];for(cons
 const realGet=getJSON;
 getJSON=async function(p){if(!TEST)return realGet(p);const g=testGame();if(!g){stopTest();return realGet(p);}
  if(p.startsWith('club-schedule'))return {games:[{id:g.id,gameDate:g.gameDate,startTimeUTC:g.startTimeUTC,gameState:(g.gameState=='OFF'&&!g._win)?'OFF':'LIVE',awayTeam:g.awayTeam,homeTeam:g.homeTeam}]};
+ if(p==='standings/now')return TSTAND;if(p.startsWith('club-stats'))return TSTATS;if(p==='score/now')return {games:TOTHER};
  if(p.startsWith('score/'))return {games:[g]};if(p.includes('play-by-play')){const el=(performance.now()-TEST)/1000;return {awayTeam:{id:2,abbrev:'NYI'},homeTeam:{id:21,abbrev:'COL'},rosterSpots:TROST,plays:TPLAYS.filter(q=>q._s<=el)};}return {};};
 function resetState(){Object.assign(S,{mode:'boot',game:null,sched:null,schedAt:0,activeId:null,doneId:null,goalsSeen:null,queue:[],scene:null,roster:{}});}
-function startTest(){if(TEST)return;try{const c=ac();c.resume&&c.resume();}catch(e){}resetState();TEST=performance.now();S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);}
-function silence(){try{if(window.stopFx)stopFx();}catch(e){}try{const c=ac();c.suspend&&c.suspend();}catch(e){}}
+function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);loadInfo(true);}
+function silence(){try{if(window.stopFx)stopFx();}catch(e){}try{if(typeof AC!=='undefined'&&AC)AC.suspend();}catch(e){}}
 function stopTest(){TEST=null;resetState();S.gen++;if(DEMO){silence();return;}setTimeout(()=>poll(S.gen),50);}
 window.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey)return;if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
  if(e.key=='Escape'&&!TEST){S.queue=S.queue.filter(q=>!/clip|recap/.test(q.name));if(S.scene&&/clip|recap/.test(S.scene.name))S.scene=null;}if(e.key=='u'||e.key=='U')S.showIp=performance.now();if(e.key=='w'||e.key=='W'){try{ac();}catch(er){}S.preview=performance.now();play('win',20,t=>pump(t),()=>{try{startWin(20);}catch(er){}});}
@@ -981,12 +1110,13 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
   if(!S.scene&&S.queue.length){S.scene=S.queue.shift();S.sceneT0=now;try{S.scene.onStart&&S.scene.onStart();}catch(e){}}
   if(!S.scene||S.scene.name!=='clip')hideFrame();
   if(S.scene){const st=now-S.sceneT0;if(st<S.scene.dur&&!S.scene.done){S.scene.fn(st);if(TEST||(S.preview&&now*1000-S.preview<21000)){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T(TEST?'TEST  ·  REPLAY':'PREVIEW',W-90,27,'900 15px BS',WHITE,'center',2);}}else{S.scene=null;}}
+  if(!S.scene&&S.mode==='live'&&S.game){led(S.game.pen?(S.game.pen.adv===TEAM?'pp':'pk'):S.game.en?'en':'idle');}
   if(!S.scene){if(S.mode!==lastMode){lastMode=S.mode;modeAt=now;}const mt=now-modeAt;
    if(S.mode==='live'){const G=S.game;TPL.A(Object.assign({lt:mt},G),S.feedAt?now-S.feedAt:mt);}
-   else if(S.mode==='pre')nextCard(mt);
-   else if(S.mode==='int')intCard(mt);
-   else if(S.mode==='final')finalCard(mt);
-   else if(S.mode==='next')nextCard(mt);
+   else if(S.mode==='pre')rotate([[12,nextCard],[10,matchupCard],[10,featuredCard],[10,leadersCard]],mt);
+   else if(S.mode==='int')rotate([[12,intCard],[10,gameStatsCard],[10,scoresCard],[10,standingsCard]],mt);
+   else if(S.mode==='final')rotate([[16,finalCard],[10,gameStatsCard],[10,scoresCard],[10,standingsCard]],mt);
+   else if(S.mode==='next')rotate([[14,nextCard],[10,featuredCard],[10,leadersCard],[10,standingsCard],[10,scoresCard]],mt);
    else if(DEMO)waitCard(mt,'JUMBOTRON v3.3','PRESS  ▶ START TEST  BELOW');
    else waitCard(mt,'KANNER KREATIONS','CONNECTING TO THE NHL');
    if(TEST){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T('TEST  ·  REPLAY',W-90,27,'900 15px BS',WHITE,'center',2);}
@@ -994,8 +1124,8 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
    if(S.err>=3){x.fillStyle='rgba(0,0,0,.7)';x.fillRect(0,H-30,W,30);T('NO CONNECTION TO NHL — RETRYING',512,H-9,'800 16px BS','#ffd24a','center',3);}}
  }catch(e){console.log('draw problem',e&&e.message);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;}
  requestAnimationFrame(frame);}
-function start(){if(!window.fontsReady){setTimeout(start,100);return;}try{ac();}catch(e){}if(!DEMO)poll();requestAnimationFrame(frame);window.ready=true;}
-window.addEventListener('message',e=>{if(!DEMO)return;if(e.data==='stop'){stopTest();return;}if(e.data==='test'){silence();TEST=null;startTest();}if(e.data==='win'){try{const c=ac();c.resume&&c.resume();}catch(er){}S.preview=performance.now();play('win',20,t=>pump(t),()=>{try{startWin(20);}catch(er){}});}});
+function start(){if(!window.fontsReady){setTimeout(start,100);return;}try{ac();}catch(e){}playBoot();if(!DEMO)poll();loadInfo(false);requestAnimationFrame(frame);window.ready=true;}
+window.addEventListener('message',e=>{if(!DEMO)return;if(e.data==='stop'){stopTest();return;}if(e.data==='test'){silence();TEST=null;startTest();}if(e.data==='win'){try{ac();}catch(er){}S.preview=performance.now();play('win',20,t=>pump(t),()=>{try{startWin(20);}catch(er){}});}});
 start();
 })();
 </script>

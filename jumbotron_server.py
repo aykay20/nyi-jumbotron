@@ -55,6 +55,11 @@ def clip_info(vid):
     with LOCK: CACHE[url] = (time.time(), out, 'application/json')
     return out
 
+try:
+    sys.path.insert(0, HERE); import leds as LEDS
+except Exception:
+    LEDS = None
+
 def my_ip():
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('10.255.255.255', 1)); ip = s.getsockname()[0]; s.close(); return ip
@@ -124,6 +129,9 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version()}), 'application/json')
             if not self.local_only():  # other computers may only use the update page
                 return self.send_bytes('Open /update to update the jumbotron.', 'text/plain', 403)
+            if p.path == '/led':
+                if LEDS: LEDS.set_fx(urllib.parse.parse_qs(p.query).get('fx', [''])[0])
+                return self.send_bytes('ok', 'text/plain')
             if p.path == '/mode':
                 STATE['mode'] = urllib.parse.parse_qs(p.query).get('m', ['?'])[0]; STATE['mode_at'] = time.time()
                 return self.send_bytes('ok', 'text/plain')
