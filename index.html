@@ -807,7 +807,7 @@ function usePbp(pbp,G,seed){S.pbp=pbp;(pbp.rosterSpots||[]).forEach(r=>{S.roster
  // a new penalty: full-screen penalty card first
  const pens=plays.filter(p=>p.typeDescKey==='penalty');const last=pens[pens.length-1];
  if(seed||S.penSeen==null){S.penSeen=last?last.eventId:0;}
- else if(last&&last.eventId!==S.penSeen){S.penSeen=last.eventId;if(G.pen){const g0=Object.assign({},G);play('pen',6,t=>penFull(g0,t),()=>{if(g0.pen.adv===TEAM)sndPowerPlay();else sndPenaltyKill();led(g0.pen.adv===TEAM?'pp':'pk');});}}
+ else if(last&&last.eventId!==S.penSeen){S.penSeen=last.eventId;if(G.pen){const g0=Object.assign({},G);play('pen',6,t=>penFull(g0,t),()=>{led(g0.pen.adv===TEAM?'pp':'pk');});}}
  const top=G.plays[0]?G.plays[0].join('|'):'';if(top!==S.feedTop){S.feedTop=top;S.feedAt=performance.now()/1000;}}
 
 // ===== GOAL REPLAY (3D puck tracking) for Islanders goals =====
@@ -885,7 +885,9 @@ function tone(f0,f1,t0,dur,type,vol){try{ac();if(!AC)return;const o=AC.createOsc
  o.connect(lp);lp.connect(g);g.connect(AC.destination);o.start(AC.currentTime+t0);o.stop(AC.currentTime+t0+dur+.05);}catch(e){}}
 function sndPowerPlay(){[[392,0],[523,.16],[659,.32],[784,.48]].forEach(([f,t])=>{tone(f,f,t,t<.4?.16:.7,'sawtooth',.16);tone(f/2,f/2,t,t<.4?.16:.7,'square',.06);});}
 function sndPenaltyKill(){tone(220,196,0,.5,'sawtooth',.14);tone(196,165,.55,.8,'sawtooth',.14);}
-function sndPeriodEnd(){tone(170,170,0,2.4,'square',.22);tone(255,255,0,2.4,'sawtooth',.12);}
+// end of period: the real arena horn (first seconds of the horn recording), no electronic tones
+function sndPeriodEnd(){try{const a=new Audio(BASE+'sounds/horn.mp3');a.volume=1;a.play().catch(()=>{});
+ setTimeout(()=>{let v=1;const iv=setInterval(()=>{v-=.1;if(v<=0){clearInterval(iv);a.pause();}else a.volume=v;},60);},2800);}catch(e){}}
 
 // ---- boot: the light-trace wordmark video (option C), then the Kanner Kreations card ----
 let BV=null;function playBoot(){const sc={name:'boot',dur:9,done:false};
