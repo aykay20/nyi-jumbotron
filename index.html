@@ -697,6 +697,7 @@ document.fonts.load('900 40px BS').then(()=>{window.fontsReady=true;});
 // which screen to show, and draws it with the graphics engine.
 (function(){
 const TEAM='NYI';
+const DEMO=/[?&]demo=1/.test(location.search); // the web preview: no NHL connection, plays the test replay on a loop
 const POLL_LIVE=5000, POLL_IDLE=60000;
 // ---- every NHL team's colours (the engine only knew 4) ----
 const ALLT={ANA:['#F47A38','#5c2a0d','#B9975B','DUCKS'],BOS:['#2b2b2b','#0b0b0b','#FFB81C','BRUINS'],BUF:['#003087','#001a4d','#FFB81C','SABRES'],
@@ -830,7 +831,7 @@ async function findReplay(gameId,gl,info,tries){if(tries<=0||S.activeId!==gameId
  setTimeout(()=>findReplay(gameId,gl,info,tries-1),20000);}
 
 // ===== updates from the computer: reload when a new version is installed =====
-let MYVER=null;async function checkVersion(){try{const r=await fetch('/info',{cache:'no-store'});const j=await r.json();if(MYVER==null)MYVER=j.version;else if(j.version!==MYVER)location.reload();S.ip=j.ip;}catch(e){}setTimeout(checkVersion,15000);}
+let MYVER=null;async function checkVersion(){if(DEMO)return;try{const r=await fetch('/info',{cache:'no-store'});const j=await r.json();if(MYVER==null)MYVER=j.version;else if(j.version!==MYVER)location.reload();S.ip=j.ip;}catch(e){}setTimeout(checkVersion,15000);}
 checkVersion();
 
 
@@ -964,7 +965,7 @@ getJSON=async function(p){if(!TEST)return realGet(p);const g=testGame();if(!g){s
  if(p.startsWith('score/'))return {games:[g]};if(p.includes('play-by-play')){const el=(performance.now()-TEST)/1000;return {awayTeam:{id:2,abbrev:'NYI'},homeTeam:{id:21,abbrev:'COL'},rosterSpots:TROST,plays:TPLAYS.filter(q=>q._s<=el)};}return {};};
 function resetState(){Object.assign(S,{mode:'boot',game:null,sched:null,schedAt:0,activeId:null,doneId:null,goalsSeen:null,queue:[],scene:null,roster:{}});}
 function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);}
-function stopTest(){TEST=null;resetState();S.gen++;setTimeout(()=>poll(S.gen),50);}
+function stopTest(){TEST=null;resetState();S.gen++;if(DEMO){setTimeout(startTest,3000);return;}setTimeout(()=>poll(S.gen),50);}
 window.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey)return;if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
  if(e.key=='Escape'&&!TEST){S.queue=S.queue.filter(q=>!/clip|recap/.test(q.name));if(S.scene&&/clip|recap/.test(S.scene.name))S.scene=null;}if(e.key=='u'||e.key=='U')S.showIp=performance.now();if(e.key=='w'||e.key=='W'){try{ac();}catch(er){}S.preview=performance.now();play('win',20,t=>pump(t),()=>{try{startWin(20);}catch(er){}});}
  if(e.key=='t'||e.key=='T')startTest();if(e.key=='Escape'&&TEST)stopTest();});
@@ -989,7 +990,8 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
    if(S.err>=3){x.fillStyle='rgba(0,0,0,.7)';x.fillRect(0,H-30,W,30);T('NO CONNECTION TO NHL — RETRYING',512,H-9,'800 16px BS','#ffd24a','center',3);}}
  }catch(e){console.log('draw problem',e&&e.message);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;}
  requestAnimationFrame(frame);}
-function start(){if(!window.fontsReady){setTimeout(start,100);return;}try{ac();}catch(e){}poll();requestAnimationFrame(frame);window.ready=true;}
+function start(){if(!window.fontsReady){setTimeout(start,100);return;}try{ac();}catch(e){}if(DEMO)startTest();else poll();requestAnimationFrame(frame);window.ready=true;}
+window.addEventListener('message',e=>{if(!DEMO)return;if(e.data==='test'){TEST=null;startTest();}if(e.data==='win'){try{ac();}catch(er){}S.preview=performance.now();play('win',20,t=>pump(t),()=>{try{startWin(20);}catch(er){}});}});
 start();
 })();
 </script>
