@@ -222,6 +222,250 @@ def read_multipart_file(handler):
             return data[:-2] if data.endswith(b'\r\n') else data
     raise ValueError('No file was chosen.')
 
+
+# ---------- follow one flight (typed in on the Pi or on a phone/computer at /track) ----------
+TRACK_FILE = os.path.join(HERE, 'track.json')
+TRACK = {}
+TRACK_LOCK = threading.Lock()
+_AIRPORTS = None; _AL_IATA = None
+def _airports():
+    global _AIRPORTS
+    if _AIRPORTS is None:
+        try: _AIRPORTS = json.load(open(os.path.join(HERE, 'tracker', 'data', 'airports.json')))
+        except Exception: _AIRPORTS = []
+    return _AIRPORTS
+def _iata_to_icao(code):
+    global _AL_IATA
+    if _AL_IATA is None:
+        _AL_IATA = {}
+        try:
+            for a in json.load(open(os.path.join(HERE, 'tracker', 'data', 'airlines.json'))):
+                if a.get('iata') and a.get('icao'): _AL_IATA.setdefault(a['iata'].upper(), []).append(a['icao'].upper())
+        except Exception: pass
+    return _AL_IATA.get(code, [])
+def _mi(a1, o1, a2, o2):
+    import math
+    r = math.radians; d1 = r(a2 - a1); d2 = r(o2 - o1)
+    x = math.sin(d1 / 2) ** 2 + math.cos(r(a1)) * math.cos(r(a2)) * math.sin(d2 / 2) ** 2
+    return 3958.8 * 2 * math.asin(min(1, math.sqrt(x)))
+def _dir(a1, o1, a2, o2):
+    import math
+    r = math.radians
+    y = math.sin(r(o2 - o1)) * math.cos(r(a2)); x = math.cos(r(a1)) * math.sin(r(a2)) - math.sin(r(a1)) * math.cos(r(a2)) * math.cos(r(o2 - o1))
+    b = (math.degrees(math.atan2(y, x)) + 360) % 360
+    return ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][int((b + 22.5) // 45) % 8]
+def where_words(lat, lon):
+    best = None
+    for a in _airports():
+        try: d = _mi(lat, lon, a[2], a[3])
+        except Exception: continue
+        if best is None or d < best[0]: best = (d, a[4] or a[0], a)
+    if not best: return ''
+    d, city, a = best
+    if d < 15: return 'Over ' + city
+    if d < 40: return 'Near ' + city
+    return '%d mi %s of %s' % (round(d / 10) * 10, _dir(a[2], a[3], lat, lon), city)
+def flight_codes(q):
+    q = ''.join(c for c in q.upper() if c.isalnum())
+    import re
+    m = re.match(r'^([A-Z]{3})(\d{1,4}[A-Z]?)$', q)
+    if m: return [q]
+    m = re.match(r'^([A-Z0-9]{2})(\d{1,4}[A-Z]?)$', q)
+    if m:
+        out = [ic + m.group(2).lstrip('0') for ic in _iata_to_icao(m.group(1))]
+        return out[:6]
+    return [q] if 3 <= len(q) <= 8 else []
+def track_save():
+    try:
+        with open(TRACK_FILE, 'w') as f: json.dump(TRACK, f)
+    except Exception: pass
+def track_set(q):
+    codes = flight_codes(q)
+    if not codes: raise ValueError("That doesn't look like a flight number. Type it like B6 123 or JBU123.")
+    with TRACK_LOCK:
+        TRACK.clear(); TRACK.update({'q': q.strip().upper(), 'codes': codes, 'set': time.time(), 'state': 'searching', 'events': [], 'cs': None, 'hex': None, 'last': None, 'route': None, 'seen': 0})
+        track_save()
+def track_clear():
+    with TRACK_LOCK: TRACK.clear(); track_save()
+def _event(txt):
+    ev = TRACK.setdefault('events', [])
+    if ev and ev[-1]['txt'] == txt: return
+    ev.append({'t': time.time(), 'txt': txt}); del ev[:-8]
+def _ac_list(body):
+    j = json.loads(body); return j.get('ac') or j.get('aircraft') or []
+def track_poll_once():
+    with TRACK_LOCK:
+        if not TRACK.get('q'): return
+        codes = list(TRACK['codes']); hexid = TRACK.get('hex'); cs = TRACK.get('cs')
+    ac = None
+    try:
+        if hexid:
+            c, b = _air_get(ADSBFI + 'v2/hex/' + hexid, 'fi', 1.0)
+            if c == 200: ac = next((a for a in _ac_list(b) if a.get('lat') is not None), None)
+        if not ac:
+            for code in ([cs] if cs else codes):
+                c, b = _air_get(ADSBFI + 'v2/callsign/' + code, 'fi', 1.0)
+                if c == 200:
+                    ac = next((a for a in _ac_list(b) if a.get('lat') is not None), None)
+                    if ac: cs = code; break
+    except Exception:
+        return
+    now = time.time()
+    with TRACK_LOCK:
+        if not TRACK.get('q'): return
+        if ac:
+            first = not TRACK.get('hex')
+            TRACK['hex'] = (ac.get('hex') or '').lower().lstrip('~'); TRACK['cs'] = cs
+            ground = ac.get('alt_baro') == 'ground'
+            alt = 0 if ground else (ac.get('alt_baro') or ac.get('alt_geom') or 0)
+            last = {'lat': ac['lat'], 'lon': ac['lon'], 'alt': alt, 'gs': ac.get('gs') or 0, 'trk': ac.get('track') or 0, 'vr': ac.get('baro_rate') or ac.get('geom_rate') or 0,
+                    'ground': ground, 'type': ac.get('t') or '', 'reg': ac.get('r') or '', 't': now - (ac.get('seen_pos') or 0)}
+            prev = TRACK.get('last'); TRACK['last'] = last; TRACK['seen'] = now
+            if first: _event('Found the plane' + (' at the gate' if ground else ''))
+            if prev and prev.get('ground') and not ground and last['alt'] > 300: _event('Took off')
+            if prev and TRACK.get('state') == 'lost': _event('Back in range')
+            w = where_words(last['lat'], last['lon'])
+            if not ground and w:
+                TRACK['where'] = w
+                if w.startswith(('Over ', 'Near ')):
+                    city = w.split(' ', 1)[1]
+                    if city != TRACK.get('lastcity'): TRACK['lastcity'] = city; _event('Passing ' + city)
+            r = TRACK.get('route'); d = r and r.get('to')
+            if d and (ground or (alt < 1500 and last['gs'] < 170)) and _mi(last['lat'], last['lon'], d['lat'], d['lon']) < 12:
+                if TRACK.get('state') != 'landed':
+                    _event('Landed in ' + (d.get('city') or d.get('code')))
+                    try:
+                        if LEDS: LEDS.set_fx('alert', '00b4ff')  # landing flash
+                    except Exception: pass
+                TRACK['state'] = 'landed'; TRACK.setdefault('landed_at', now)
+            elif ground and not prev: TRACK['state'] = 'gate'
+            elif not ground: TRACK['state'] = 'air'
+        else:
+            if TRACK.get('last') and TRACK.get('state') in ('air',) and now - TRACK.get('seen', 0) > 300:
+                TRACK['state'] = 'lost'; _event('Out of range of the plane trackers (often over the ocean)')
+        need_route = TRACK.get('hex') and not TRACK.get('route') and TRACK.get('cs')
+        hx, csx = TRACK.get('hex'), TRACK.get('cs')
+        # stop following: 45 minutes after landing, or 20 hours after it was set
+        if (TRACK.get('landed_at') and now - TRACK['landed_at'] > 2700) or now - TRACK.get('set', now) > 20 * 3600:
+            TRACK.clear()
+        track_save()
+    if need_route:
+        try:
+            j = json.loads(air_info({'hex': [hx], 'cs': [csx]}))
+            fr = j.get('flightroute') or {}
+            def ap(a): return a and {'code': a.get('iata_code') or a.get('icao_code'), 'city': a.get('municipality') or a.get('name'), 'lat': a.get('latitude'), 'lon': a.get('longitude')}
+            route = {'from': ap(fr.get('origin')), 'to': ap(fr.get('destination')), 'airline': (fr.get('airline') or {}).get('name'), 'num': fr.get('callsign_iata') or ''}
+            with TRACK_LOCK:
+                if TRACK.get('q'): TRACK['route'] = route if route['from'] and route['to'] else {'from': None, 'to': None, 'airline': route['airline'], 'num': route['num']}; track_save()
+        except Exception:
+            pass
+def track_state():
+    with TRACK_LOCK: t = json.loads(json.dumps(TRACK))
+    if not t.get('q'): return {'on': False}
+    t['on'] = True; L = t.get('last'); r = t.get('route') or {}
+    if L and r.get('from') and r.get('to') and r['from'].get('lat') is not None and r['to'].get('lat') is not None:
+        a = _mi(r['from']['lat'], r['from']['lon'], L['lat'], L['lon']); b = _mi(L['lat'], L['lon'], r['to']['lat'], r['to']['lon'])
+        t['flown'] = a; t['left'] = b; t['prog'] = 0 if L.get('ground') and t.get('state') != 'landed' else (100 if t.get('state') == 'landed' else round(100 * a / max(1, a + b)))
+        mph = (L.get('gs') or 0) * 1.15078
+        if t.get('state') == 'air' and mph > 120: t['eta'] = time.time() + b / mph * 3600
+    t['now'] = time.time()
+    return t
+def track_loop():
+    while True:
+        try:
+            on = bool(TRACK.get('q'))
+            if on: track_poll_once()
+        except Exception:
+            pass
+        time.sleep(15 if TRACK.get('q') else 3)
+try:
+    TRACK.update(json.load(open(TRACK_FILE)))
+except Exception:
+    pass
+
+TRACK_PAGE = """<!DOCTYPE html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><title>Follow a flight</title>
+<style>body{font-family:Arial,sans-serif;background:#021d47;color:#fff;margin:0;padding:24px}h1{font-size:26px;margin:0 0 14px}
+input{font-size:26px;padding:12px;width:100%;box-sizing:border-box;border-radius:8px;border:0;text-transform:uppercase}
+button{font-size:22px;padding:14px 22px;border:0;border-radius:8px;margin:12px 8px 0 0;font-weight:bold}.go{background:#f47a2a;color:#fff}.stop{background:#fff;color:#021d47}
+#st{margin-top:22px;font-size:20px;line-height:1.5;background:rgba(255,255,255,.08);padding:16px;border-radius:10px}small{color:#b9c6e4}</style></head><body>
+<h1>Follow a flight on the jumbotron</h1>
+<form method=post action="/track/set"><input name=q placeholder="Flight number, like B6 123" autocomplete=off autocapitalize=characters><br>
+<button class=go>Follow this flight</button></form>
+<form method=post action="/track/clear"><button class=stop>Stop following</button></form>
+<div id=st>Loading...</div>
+<p><small>Plane data: adsb.fi. The screen shows the flight whenever there's no Islanders game. If a flight isn't found, the airline may fly it under a partner's code: try the code shown on a flight-tracking site (like ENY4321).</small></p>
+<script>async function u(){try{const t=await (await fetch('/track/state')).json();const e=document.getElementById('st');
+if(!t.on){e.textContent='Not following a flight right now.';return}
+const r=t.route||{},L=t.last;let s='<b>'+t.q+'</b> ('+(t.cs||'looking...')+')<br>';
+s+=({searching:'Looking for the plane. It shows up once the plane turns on its tracker, usually at the gate or at takeoff.',gate:'At the gate',air:'In the air',lost:'Out of range of the plane trackers',landed:'Landed'}[t.state]||'')+'<br>';
+if(r.from&&r.to)s+=r.from.code+' to '+r.to.code+(t.prog!=null?' &middot; '+t.prog+'% of the way':'')+'<br>';
+if(t.where&&t.state!=='landed')s+=t.where+'<br>';if(t.eta)s+='Landing about '+new Date(t.eta*1000).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+e.innerHTML=s}catch(x){}}u();setInterval(u,10000)</script></body></html>"""
+
+
+# ---------- system check: can the Pi get an NHL goal video and the 3D replay data? ----------
+CMD = {'id': 0, 'cmd': ''}
+def _nm(v):
+    if isinstance(v, dict): return v.get('default') or ''
+    return v or ''
+def check_run():
+    steps = []; out = {'steps': steps}
+    try:
+        sched = json.loads(fetch(NHL + 'club-schedule-season/NYI/now', 600)[0])
+        done = [g for g in sched.get('games', []) if g.get('gameState') in ('OFF', 'FINAL')]
+        done.sort(key=lambda g: g.get('startTimeUTC', ''), reverse=True)
+        steps.append({'ok': True, 'txt': 'Reached the NHL schedule (%d finished games)' % len(done)})
+    except Exception as e:
+        steps.append({'ok': False, 'txt': 'Could not reach the NHL schedule: %s' % str(e)[:80]}); return out
+    goal = None
+    for g in done[:6]:
+        try: L = json.loads(fetch(NHL + 'gamecenter/%s/landing' % g['id'], 600)[0])
+        except Exception: continue
+        a = (L.get('awayTeam') or {}).get('abbrev'); h = (L.get('homeTeam') or {}).get('abbrev')
+        for per in reversed((L.get('summary') or {}).get('scoring') or []):
+            pd = per.get('periodDescriptor') or {}
+            for gl in reversed(per.get('goals') or []):
+                if _nm(gl.get('teamAbbrev')) == 'NYI' and (gl.get('highlightClip') or gl.get('discreteClip')):
+                    nmv = ((_nm(gl.get('firstName')) + ' ') if _nm(gl.get('firstName')) else '') + _nm(gl.get('lastName'))
+                    when = ('OT' if pd.get('periodType') == 'OT' else 'SO' if pd.get('periodType') == 'SO' else {1: '1ST', 2: '2ND', 3: '3RD'}.get(pd.get('number'), '')) + '  ·  ' + str(gl.get('timeInPeriod') or '')
+                    goal = {'clip': str(gl.get('highlightClip') or gl.get('discreteClip')), 'team': 'NYI', 'name': nmv.upper(), 'when': when,
+                            'score': '%s %s   ·   %s %s' % (a, gl.get('awayScore', ''), h, gl.get('homeScore', '')), 'ppt': gl.get('pptReplayUrl') or '', 'date': g.get('gameDate', ''), 'vs': h if a == 'NYI' else a}
+                    break
+            if goal: break
+        if goal: break
+    if not goal:
+        steps.append({'ok': False, 'txt': 'No Islanders goal with a video in the last 6 games'}); return out
+    steps.append({'ok': True, 'txt': 'Found %s goal vs %s (%s)' % (goal['name'].title(), goal['vs'], goal['date'])})
+    out['goal'] = goal
+    try:
+        ci = json.loads(clip_info(goal['clip']))
+        steps.append({'ok': True, 'txt': 'Got the goal video address (%d seconds long)' % round(ci.get('seconds') or 0)})
+        try:
+            req = urllib.request.Request(ci['mp4'], headers={'User-Agent': 'Mozilla/5.0', 'Range': 'bytes=0-65535'})
+            with urllib.request.urlopen(req, timeout=12) as r: n = len(r.read()); ct = r.headers.get('Content-Type', '')
+            steps.append({'ok': n > 1000, 'txt': 'Downloaded the start of the video file (%s)' % (ct or 'video')})
+        except Exception as e:
+            steps.append({'ok': False, 'txt': 'Could not download the video file: %s' % str(e)[:70]})
+    except Exception as e:
+        steps.append({'ok': False, 'txt': 'Could not get the goal video: %s' % str(e)[:80]})
+    if goal['ppt'] and (urllib.parse.urlparse(goal['ppt']).hostname or '') in PPT_HOSTS:
+        try:
+            b = fetch(goal['ppt'], 3600, referer='https://www.nhl.com/')[0]; json.loads(b)
+            steps.append({'ok': True, 'txt': 'Downloaded the 3D replay data'}); out['ppt'] = goal['ppt']
+        except Exception as e:
+            steps.append({'ok': False, 'txt': 'Could not download the 3D replay data: %s' % str(e)[:60]})
+    else:
+        steps.append({'ok': False, 'txt': 'The NHL has no 3D replay for that goal'})
+    return out
+
+CHECK_PAGE = """<!DOCTYPE html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><title>Jumbotron check</title>
+<style>body{font-family:Arial,sans-serif;background:#021d47;color:#fff;margin:0;padding:24px}h1{font-size:26px}.s{font-size:20px;margin:10px 0;padding:12px;border-radius:8px;background:rgba(255,255,255,.08)}
+button{font-size:22px;padding:14px 22px;border:0;border-radius:8px;background:#f47a2a;color:#fff;font-weight:bold;margin-top:16px}</style></head><body>
+<h1>Jumbotron check: NHL goal video + 3D replay</h1><div id=r>Checking... (about 10 seconds)</div>
+<button onclick="fetch('/cmd/check',{method:'POST'}).then(()=>{this.textContent='Playing on the jumbotron now'})">Play it on the jumbotron</button>
+<script>fetch('/check/run').then(r=>r.json()).then(j=>{document.getElementById('r').innerHTML=(j.steps||[]).map(s=>'<div class=s>'+(s.ok?'&#9989; ':'&#10060; ')+s.txt+'</div>').join('')+
+'<p style="font-size:16px;color:#b9c6e4">The last step, building the 3D replay, happens on the jumbotron screen: tap the button to see it.</p>'}).catch(e=>{document.getElementById('r').textContent='The jumbotron did not answer.'})</script></body></html>"""
+
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=HERE, **k)
     def log_message(self, *a): pass
@@ -237,10 +481,20 @@ class H(http.server.SimpleHTTPRequestHandler):
         try:
             if p.path == '/update':
                 return self.send_bytes(UPDATE_PAGE.replace('__V__', version()), 'text/html; charset=utf-8')
+            if p.path == '/check':
+                return self.send_bytes(CHECK_PAGE, 'text/html; charset=utf-8')
+            if p.path == '/check/run':
+                return self.send_bytes(json.dumps(check_run()), 'application/json')
+            if p.path == '/track':
+                return self.send_bytes(TRACK_PAGE, 'text/html; charset=utf-8')
+            if p.path == '/track/state':
+                return self.send_bytes(json.dumps(track_state()), 'application/json')
             if p.path == '/info':
                 return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version()}), 'application/json')
             if not self.local_only():  # other computers may only use the update page
                 return self.send_bytes('Open /update to update the jumbotron.', 'text/plain', 403)
+            if p.path == '/cmd':
+                return self.send_bytes(json.dumps(CMD), 'application/json')
             if p.path == '/led':
                 lq = urllib.parse.parse_qs(p.query)
                 if LEDS: LEDS.set_fx(lq.get('fx', [''])[0], lq.get('c', [''])[0])
@@ -276,7 +530,22 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_bytes(str(e), 'text/plain', 502)
         return super().do_GET()
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path != '/update': return self.send_bytes('no', 'text/plain', 404)
+        path = urllib.parse.urlparse(self.path).path
+        if path in ('/track/set', '/track/clear'):
+            n = int(self.headers.get('Content-Length') or 0); form = urllib.parse.parse_qs(self.rfile.read(min(n, 2000)).decode('utf-8', 'replace'))
+            q = form.get('q', [''])[0] or urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('q', [''])[0]
+            try:
+                if path == '/track/set': track_set(q)
+                else: track_clear()
+                if 'json' in (self.headers.get('Accept') or ''): return self.send_bytes(json.dumps(track_state()), 'application/json')
+                self.send_response(303); self.send_header('Location', '/track'); self.send_header('Content-Length', '0'); self.end_headers(); return
+            except ValueError as e:
+                if 'json' in (self.headers.get('Accept') or ''): return self.send_bytes(json.dumps({'error': str(e)}), 'application/json', 400)
+                return self.send_bytes('<html><body style="font-family:Arial;padding:30px;font-size:22px">%s<p><a href="/track">Back</a></p></body></html>' % e, 'text/html; charset=utf-8', 400)
+        if path == '/cmd/check':
+            CMD['id'] += 1; CMD['cmd'] = 'check'
+            return self.send_bytes('ok', 'text/plain')
+        if path != '/update': return self.send_bytes('no', 'text/plain', 404)
         try:
             install_zip(read_multipart_file(self))
             self.send_bytes('<html><body style="font-family:Arial;background:#021d47;color:#fff;padding:40px">'
@@ -312,4 +581,5 @@ def auto_update_loop():
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = True; allow_reuse_address = True
 if __name__ == '__main__':
     if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': threading.Thread(target=auto_update_loop, daemon=True).start()
+    threading.Thread(target=track_loop, daemon=True).start()
     S(('0.0.0.0', 8765), H).serve_forever()

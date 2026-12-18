@@ -104,3 +104,9 @@ button[aria-pressed=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}
 .led{position:absolute;left:0;width:1024px;height:12px;animation:glow .5s ease-in-out infinite alternate}
 @keyframes glow{from{opacity:.3}to{opacity:1}}
 @media (prefers-reduced-motion: reduce){.led,.alertov{animation:none}.card,.panel,.set,.toast{animation:none}.pdots i.on b{animation:none;width:100%}}
+
+/* the minute after a followed flight lands */
+.landed-flash{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(7,22,52,.88);z-index:8;animation:lfpulse 1.2s ease-in-out infinite}
+.landed-flash div{font-family:'Barlow Condensed';font-weight:800;font-size:170px;line-height:.9;color:#fff;letter-spacing:4px}
+.landed-flash span{font-family:'Barlow Condensed';font-weight:800;font-size:44px;color:#f47a2a;text-transform:uppercase;letter-spacing:2px}
+@keyframes lfpulse{0%,100%{background:rgba(7,22,52,.88)}50%{background:rgba(244,122,42,.55)}}

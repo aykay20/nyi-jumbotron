@@ -298,7 +298,7 @@ function renderTable(){
   view.innerHTML=CARD[forceBroadcast?'broadcast':S.style](f,L)+btns(`<button class="sbtn" data-act="map">${arrowSvg(45,'#fff',18)} Map</button>`)+homeNote();
 }
 const homeNote=()=>HOME?'':`<div style="position:absolute;left:36px;bottom:30px;font-size:12px;color:#ffd08a;z-index:6">House not set yet: centered on JFK (Settings, Home spot)</div>`;
-function tick(){clearTimeout(timer);if(S.mode!=='table'||showSet||alertOn)return;timer=setTimeout(()=>{const L=cyc();idx=L.length?(idx+1)%L.length:0;if(idx===0)pinned=null;render()},S.dur)}
+function tick(){clearTimeout(timer);if(S.mode!=='table'||showSet||alertOn||(FOL&&FOL.on))return;timer=setTimeout(()=>{const L=cyc();idx=L.length?(idx+1)%L.length:0;if(idx===0)pinned=null;render()},S.dur)}
 
 /* ---------- the map (broadcast and radar looks) ---------- */
 let MAP=null,tiles=null,MK=new Map(),homeMk=null,rings=null,rwyLayer=null,aptLayer=null,trailLayer=null,sel=null,picking=false;
@@ -621,12 +621,18 @@ function testAlert(){
 
 /* ---------- settings ---------- */
 let showSet=false,tab='modes',homeMsg='';
-const TABS={modes:'Modes',display:'Display',layers:'Map layers',filters:'Filters',radar:'Radar',alerts:'Alerts',home:'Home spot',about:'About'};
+const TABS={follow:'Follow a flight',modes:'Modes',display:'Display',layers:'Map layers',filters:'Filters',radar:'Radar',alerts:'Alerts',home:'Home spot',about:'About'};
 const ch=(key,val,label)=>`<button data-s="${key}" data-v="${val}" aria-pressed="${String(S[key])===String(val)}">${label}</button>`;
 const tg=(key,label)=>`<button data-t="${key}" aria-pressed="${!!S[key]}">${S[key]?'✓ ':''}${label}</button>`;
 const row=(l,inner,help)=>`<div class="row"><span class="lbl">${l}</span>${inner}</div>${help?`<p class="help">${help}</p>`:''}`;
 function setBody(){
   switch(tab){
+  case 'follow':{const K=['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM'];
+   const kb=K.map(r=>`<div style="display:flex;gap:6px;margin-top:6px">${[...r].map(c=>`<button data-k="${c}" style="min-width:44px;font-size:20px;padding:8px 0">${c}</button>`).join('')}</div>`).join('');
+   return row('Flight',`<div style="font-family:'Barlow Condensed';font-weight:800;font-size:40px;min-width:260px;border-bottom:3px solid #f47a2a;padding:0 6px">${esc(folTyped)||'<span style="color:#5b6576">B6 123</span>'}</div><button data-k="DEL">⌫ Delete</button>`)
+    +`<div style="margin:4px 0 10px">${kb}</div>`
+    +row('',`<button data-act="follow" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Follow this flight</button>${FOL&&FOL.on?`<button data-act="unfollow">Stop following ${esc(FOL.q)}</button>`:''}`,
+      esc(folMsg)||'Type the flight number like B6 123 or JBU123. You can also do this from a phone or computer on your Wi-Fi: type '+(MYIP?MYIP+':8765':'the jumbotron\'s address')+'/track into the browser. During an Islanders game the hockey screen wins; the flight comes back after.');}
   case 'modes':return row('Main modes',`<button data-m="table" aria-pressed="${S.mode==='table'}">Table mode ★</button><button data-m="map" aria-pressed="${S.mode==='map'}">Map mode ★</button>`)
    +row('Extra modes',`<button data-m="spotter" aria-pressed="${S.mode==='spotter'}">Spotter</button><button data-m="stats" aria-pressed="${S.mode==='stats'}">Today's stats</button><button data-m="board" aria-pressed="${S.mode==='board'}">JFK board</button><button data-m="runway" aria-pressed="${S.mode==='runway'}">Runway mode</button>`,'Spotter points you to the nearest plane in the sky. Stats counts the day. JFK board lists planes coming and going. Runway shows which JFK runways are in use.')
    +row('Table look',`<button data-st="broadcast" aria-pressed="${S.style==='broadcast'}">TV broadcast ★</button><button data-st="clean" aria-pressed="${S.style==='clean'}">Clean</button><button data-st="board" aria-pressed="${S.style==='board'}">Flip board</button><button data-st="radar" aria-pressed="${S.style==='radar'}">Green radar</button>`)
@@ -655,7 +661,7 @@ function setBody(){
   case 'about':return `<div class="credits">
    <p><b>Live planes:</b> <a href="https://adsb.fi">adsb.fi</a> open data, for personal, non-commercial use.</p>
    <p><b>Plane and route facts:</b> adsbdb.com. Route data by David Taylor, Edinburgh and Jim Mason, Glasgow. Routes come from flight schedules, so now and then one is wrong.</p>
-   <p><b>Plane photos:</b> airport-data.com, by their photographers.</p>
+   <p><b>Plane photos:</b> Planespotters.net and airport-data.com, by their photographers (named under each photo).</p>
    <p><b>Airline logos:</b> Soaring Symbols. The logos belong to the airlines.</p>
    <p><b>Satellite map:</b> EOxCloudless 2025 by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025).</p>
    <p><b>Runways and airports:</b> OurAirports (public domain).</p>
@@ -684,7 +690,8 @@ function render(soft){
   const m=S.mode;
   if(picking){renderPick();wire();return}
   if(m!=='map'){$('map').classList.remove('on');rc.style.display='none'}
-  ({table:renderTable,map:renderMap,spotter:renderSpotter,stats:renderStats,board:renderBoard,runway:renderRunway}[m]||renderTable)();
+  if(FOL&&FOL.on){$('map').classList.remove('on');rc.style.display='none';renderFollow()}
+  else ({table:renderTable,map:renderMap,spotter:renderSpotter,stats:renderStats,board:renderBoard,runway:renderRunway}[m]||renderTable)();
   if(showSet)view.insertAdjacentHTML('beforeend',setHTML());
   if(fails>=3)view.insertAdjacentHTML('beforeend',`<div class="warnbar">CAN'T REACH THE PLANE DATA RIGHT NOW · TRYING AGAIN</div>`);
   wire();if(!keepTimer)tick();dimNow();
@@ -699,12 +706,15 @@ function wire(){
     else if(a==='home'){fitHome()}
     else if(a==='test'){showSet=false;testAlert();return}
     else if(a==='hockey'){showSet=false;parent.postMessage('ft:hockey','*')}
+    else if(a==='follow'){folSet(folTyped);return}
+    else if(a==='unfollow'){folClear();return}
     else if(a==='pick'){showSet=false;picking=true;render();if(HOME)MAP.setView([HOME.lat,HOME.lon],13,{animate:false});else fitHome();return}
     else if(a==='psave'){const c=MAP.getCenter();setHome(c.lat,((c.lng+540)%360)-180);picking=false;showSet=true;tab='home';homeMsg='Saved. The map, rings, cards and alerts now use your house.'}
     else if(a==='pcancel'){picking=false;showSet=true;tab='home'}
     else if(a==='hsave'){const la=parseFloat($('hLat').value),lo=parseFloat($('hLon').value);
       if(isFinite(la)&&isFinite(lo)&&Math.abs(la)<=85&&Math.abs(lo)<=180){setHome(la,lo);homeMsg='Saved.'}else homeMsg='Those numbers don\'t look right. Latitude is between -85 and 85, longitude between -180 and 180.'}
     render();if(S.mode!=='map')poll()});
+  view.querySelectorAll('[data-k]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.k;folTyped=k==='DEL'?folTyped.slice(0,-1):(folTyped+k).slice(0,8);folMsg='';render()});
   view.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;homeMsg='';render()});
   view.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{alertBack=null;S.mode=b.dataset.m;sel=null;showSet=false;saveCfg();render();if(S.mode==='map')fitHome();poll()});
   view.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{S.style=b.dataset.st;saveCfg();render()});
@@ -714,7 +724,7 @@ function wire(){
 }
 function dimNow(){$('dim').style.opacity=S.dim&&isNight()?'.55':'0'}
 function afterData(){
-  countStats();checkAlerts();
+  countStats();if(FOL&&FOL.on)return;checkAlerts();
   for(const p of nearHome())want(p);
   if(alertOn||picking)return;
   if(S.mode==='map'){if(!showSet){renderMapUI();refreshMarkers();if(fails>=3)view.insertAdjacentHTML('beforeend',`<div class="warnbar">CAN'T REACH THE PLANE DATA RIGHT NOW · TRYING AGAIN</div>`);wire()}
@@ -723,7 +733,7 @@ function afterData(){
   else if(!showSet)render(true);
 }
 function afterInfo(p){
-  if(alertOn||picking)return;
+  if(alertOn||picking||(FOL&&FOL.on))return;
   if(S.mode==='map'){if(sel===p.hex&&!showSet){renderMapUI();wire()}refreshMarkers()}
   else if(S.mode==='table'){const L=cyc();if(L[idx]===p&&!showSet)render(true)}
 }
@@ -731,10 +741,59 @@ setInterval(()=>{if(S.mode==='map'&&!alertOn&&!picking&&!window.FT_PAUSED)refres
 function fit(){const s=Math.min(innerWidth/1024,innerHeight/600);scr.style.transform=s===1?'':`scale(${s})`}
 addEventListener('resize',fit);fit();
 
+/* ---------- follow one flight (the Pi keeps watching it, this screen shows it) ---------- */
+let FOL=null,folTyped='',folMsg='',MYIP='';
+fetch('/info').then(r=>r.json()).then(j=>{MYIP=j.ip||''}).catch(()=>{});
+async function folPoll(){try{const j=await (await fetch('/track/state')).json();const was=FOL&&FOL.on,chg=JSON.stringify(j.last)+j.state+JSON.stringify(j.route)+(j.events||[]).length;
+  const before=FOL?JSON.stringify(FOL.last)+FOL.state+JSON.stringify(FOL.route)+(FOL.events||[]).length:'';FOL=j;
+  if(picking||alertOn)return;if(!!was!==!!j.on||(j.on&&chg!==before&&!showSet))render(true);}catch(e){}}
+async function folSet(q){try{const r=await fetch('/track/set',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'q='+encodeURIComponent(q)});
+  const j=await r.json();if(!r.ok){folMsg=j.error||'That did not work.';render();return}FOL=j;folTyped='';folMsg='';showSet=false;render()}catch(e){folMsg='Could not reach the jumbotron helper.';render()}}
+async function folClear(){try{await fetch('/track/clear',{method:'POST',headers:{'Accept':'application/json'}})}catch(e){}FOL={on:false};showSet=false;render();poll()}
+setInterval(folPoll,10000);
+function renderFollow(){
+  const t=FOL,r=t.route||{},L=t.last,fr=r.from,to=r.to,st=t.state;
+  const pfx=(t.cs||'').slice(0,3),cat=airlineByIcao(pfx);
+  const f={code:(cat&&cat.iata)||pfx.slice(0,2)||'?',cat,al:r.airline||(cat&&cat.name)||''};
+  const big={searching:'Looking for the plane',gate:'At the gate',air:t.where||'In the air',lost:'Out of tracker range',landed:'Landed'+(to?' in '+(to.city||to.code):'')}[st]||'';
+  const small={searching:'It shows up once the plane turns on its tracker, usually at the gate or when it takes off. Checking every 15 seconds.',
+   gate:fr?'Waiting to leave '+(fr.city||fr.code):'Waiting to leave',air:L&&L.vr>500?'Climbing':L&&L.vr<-500?'Heading down':'Cruising',
+   lost:'No live position since '+(t.seen?hhmm(t.seen*1000):'a while')+'. This is normal over the ocean or far from land. It comes back when the plane does.',landed:'Stops following by itself in 45 minutes.'}[st]||'';
+  const left=t.eta?Math.max(0,t.eta-t.now)/3600:null,lt=left==null?'—':left>=1?Math.floor(left)+' H '+String(Math.round(left%1*60)).padStart(2,'0')+' M':Math.round(left*60)+' MIN';
+  const tiles=[['HEIGHT',L?(L.ground?'ON THE GROUND':U.alt(L.alt)):'—'],['SPEED',L&&!L.ground?U.spd(L.gs):'—'],['LANDS ABOUT',t.eta?hhmm(t.eta*1000):'—'],['TIME LEFT',st==='air'?lt:'—']];
+  const ev=(t.events||[]).slice(-4).reverse();
+  view.innerHTML=`<div class="card" style="background:#071634;color:#fff;padding:26px 36px">
+ <svg width="1024" height="600" viewBox="0 0 1024 600" aria-hidden="true" style="position:absolute;inset:0"><g stroke="#0e2552"><path d="M0 150H1024M0 300H1024M0 450H1024M256 0V600M512 0V600M768 0V600"/></g></svg>
+ <div style="position:relative;display:flex;gap:22px;align-items:center">
+  ${cat?logoHTML(f,110):''}
+  <div style="flex:1;min-width:0">
+   <div style="display:flex;font-family:'Barlow Condensed';font-weight:700;font-size:19px;letter-spacing:1px"><span style="background:#f47a2a;padding:5px 12px">FOLLOWING</span><span style="background:#fff;color:#071634;padding:5px 12px">${esc(t.q)}</span><span style="padding:5px 12px;color:#b9c6e4">${clock()}</span></div>
+   <div style="font-family:'Barlow Condensed';font-weight:800;font-size:44px;line-height:1.05;text-transform:uppercase;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.al||t.cs||t.q)}${r.num?' <span style="color:#f47a2a">'+esc(r.num.slice(0,2)+' '+r.num.slice(2))+'</span>':''}</div>
+  </div>
+ </div>
+ <div style="position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:24px;margin-top:22px">
+  ${fr?routeBig(fr.code||'?',fr.city||'','left'):'<div></div>'}
+  <div>${t.prog!=null?`<div style="position:relative;height:6px;background:#1d3a75;border-radius:3px"><div style="width:${t.prog}%;height:6px;background:#f47a2a;border-radius:3px"></div><div style="position:absolute;top:-14px;left:calc(${t.prog}% - 17px)">${arrowSvg(90,'#fff')}</div></div>
+   <div style="text-align:center;font-size:17px;font-weight:700;margin-top:12px">${t.prog}% of the way · ${U.dist(t.flown).replace(/\.\d /,' ')} flown of ${U.dist(t.flown+t.left).replace(/\.\d /,' ')}</div>`:''}</div>
+  ${to?routeBig(to.code||'?',to.city||'','right'):'<div></div>'}
+ </div>
+ <div style="position:relative;margin-top:16px;display:flex;gap:28px;align-items:flex-end">
+  <div style="flex:1;min-width:0"><div style="font-family:'Barlow Condensed';font-weight:800;font-size:46px;line-height:1;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(big)}</div>
+   <div style="font-size:16px;color:#b9c6e4;font-weight:600;margin-top:4px">${esc(small)}</div></div>
+ </div>
+ <div style="position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 1.35fr;gap:12px;margin-top:16px;font-family:'Barlow Condensed'">
+  ${tiles.map(([k,v])=>`<div style="background:rgba(255,255,255,.07);border-top:4px solid #f47a2a;padding:8px 14px"><div style="font-size:15px;letter-spacing:1.5px;color:#b9c6e4;font-weight:700">${k}</div><div style="font-size:${String(v).length>9?24:32}px;font-weight:800;line-height:1.15;white-space:nowrap">${esc(v)}</div></div>`).join('')}
+  <div style="background:rgba(255,255,255,.07);border-top:4px solid #fff;padding:8px 12px;font-family:'Barlow';font-size:13px;line-height:1.45"><div style="font-family:'Barlow Condensed';font-size:15px;letter-spacing:1.5px;color:#b9c6e4;font-weight:700">UPDATES</div>
+   ${ev.length?ev.map(e=>`<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b style="color:#f47a2a">${hhmm(e.t*1000)}</b> ${esc(e.txt)}</div>`).join(''):'<div style="color:#8d98ab">None yet</div>'}</div>
+ </div>
+ <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+btns('');
+}
+
 /* ---------- start ---------- */
 async function start(){
   try{AIRLINES=await (await fetch('data/airlines.json')).json();for(const a of AIRLINES)if(a.icao)AL_ICAO[a.icao]=a}catch(e){}
   try{AIRPORTS=await (await fetch('data/airports.json')).json()}catch(e){}
+  await folPoll();
   if(S.mode==='map'){render();fitHome()}else render();
   poll();
 }
