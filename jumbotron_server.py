@@ -50,10 +50,33 @@ def clip_info(vid):
     with urllib.request.urlopen(req, timeout=12) as r: j = json.loads(r.read())
     mp4 = [x for x in j.get('sources', []) if (x.get('container') == 'MP4' or str(x.get('src', '')).split('?')[0].endswith('.mp4')) and str(x.get('src', '')).startswith('https')]
     if not mp4: raise ValueError('no mp4 for this clip')
-    best = sorted(mp4, key=lambda x: abs((x.get('height') or 720) - 720))[0]
+    # the screen is 1024x600: a ~540p copy looks the same there and is half the work for the Pi to play smoothly
+    best = sorted(mp4, key=lambda x: (abs((x.get('height') or 720) - 540), -(x.get('height') or 0)))[0]
     out = json.dumps({'mp4': best['src'], 'seconds': (j.get('duration') or 0) / 1000.0}).encode()
     with LOCK: CACHE[url] = (time.time(), out, 'application/json')
     return out
+
+CLIP_DIR = os.path.join(HERE, 'clip_cache')  # goal videos saved on the Pi first, so Wi-Fi hiccups don't make them stutter
+VSTAT = {}
+def clip_local(vid, src):
+    os.makedirs(CLIP_DIR, exist_ok=True)
+    path = os.path.join(CLIP_DIR, vid + '.mp4')
+    if os.path.isfile(path) and os.path.getsize(path) > 10000: return path
+    req = urllib.request.Request(src, headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://www.nhl.com/'})
+    with urllib.request.urlopen(req, timeout=25) as r, open(path + '.part', 'wb') as f:
+        got = 0
+        while True:
+            b = r.read(262144)
+            if not b: break
+            got += len(b)
+            if got > 80 * 1024 * 1024: raise ValueError('clip too big')
+            f.write(b)
+    os.replace(path + '.part', path)
+    old = sorted((os.path.join(CLIP_DIR, n) for n in os.listdir(CLIP_DIR) if n.endswith('.mp4')), key=os.path.getmtime)
+    for o in old[:-15]:
+        try: os.remove(o)
+        except Exception: pass
+    return path
 
 # ---------- flight tracker data (shown when there is no game) ----------
 # Live planes: adsb.fi open data (personal, non-commercial use; at most 1 request a second; the screen credits adsb.fi).
@@ -321,6 +344,59 @@ def air_log(q):
     with LOCK: CACHE[ck] = (time.time(), data, 'application/json')
     return data
 
+ETA_DAY_LIMIT = 10  # real landing times for planes near the house: at most 10 a day (about 300 a month), leaving the rest of the 900 for Follow a flight and the logbook
+def fa_eta(cs, near=False):
+    """Real landing time for a flight from FlightAware (same key and same monthly limit as the logbook)."""
+    cs = ''.join(c for c in (cs or '').upper() if c.isalnum())[:8]
+    k = _keys()
+    if not cs or not k.get('aeroapi'): return None
+    ck = 'eta:' + cs
+    with LOCK:
+        hit = CACHE.get(ck)
+        if hit and time.time() - hit[0] < 1800: return hit[1]
+    month, day = time.strftime('%Y-%m'), time.strftime('%Y-%m-%d')
+    if k.get('month') != month: k['month'], k['used'] = month, 0
+    if k.get('eta_day') != day: k['eta_day'], k['eta_used'] = day, 0
+    if k.get('used', 0) >= LOG_MONTH_LIMIT or (near and k.get('eta_used', 0) >= ETA_DAY_LIMIT): return None
+    k['used'] = k.get('used', 0) + 1
+    if near: k['eta_used'] = k.get('eta_used', 0) + 1
+    _save_keys(k)
+    req = urllib.request.Request(AEROAPI + 'flights/' + urllib.parse.quote(cs) + '?ident_type=designator',
+                                 headers={'x-apikey': k['aeroapi'], 'Accept': 'application/json', 'User-Agent': 'KannerKreationsJumbotron/5'})
+    out = None
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r: raw = json.loads(r.read())
+        fl = [f for f in raw.get('flights') or [] if isinstance(f, dict) and not f.get('cancelled')]
+        live = [f for f in fl if (f.get('actual_off') or f.get('actual_out')) and not (f.get('actual_on') or f.get('actual_in'))]
+        f = live[0] if live else None
+        if f:
+            o, oc = _code(f.get('origin')); d, dc = _code(f.get('destination'))
+            out = {'on': f.get('estimated_on') or f.get('scheduled_on'), 'in': f.get('estimated_in') or f.get('scheduled_in'),
+                   'sched_in': f.get('scheduled_in'), 'from': o, 'to': d, 'src': 'FlightAware'}
+    except Exception:
+        out = None
+    with LOCK: CACHE[ck] = (time.time(), out)
+    return out
+def _iso(t):
+    try:
+        import datetime
+        return datetime.datetime.fromisoformat(str(t).replace('Z', '+00:00')).timestamp()
+    except Exception: return None
+
+# Sharper map everywhere, ocean included: Esri World Imagery with the owner's own free key (kept outside the program folder)
+ESRI = os.environ.get('JUMBO_ESRI', 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/')
+ESRI_LABELS = os.environ.get('JUMBO_ESRI_LABELS', 'https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/imagery/labels/static/tile/')
+def air_esri(q):
+    k = _keys().get('esri')
+    if not k: raise FileNotFoundError
+    z, x, y = (int(q.get(n, ['0'])[0]) for n in ('z', 'x', 'y'))
+    if not (0 <= z <= 19 and 0 <= x < 2 ** z and 0 <= y < 2 ** z): raise ValueError('bad tile')
+    base = ESRI_LABELS if q.get('k', [''])[0] == 'labels' else ESRI
+    req = urllib.request.Request(base + '%d/%d/%d?token=%s' % (z, y, x, urllib.parse.quote(k)), headers={'User-Agent': 'KannerKreationsJumbotron/5'})
+    with urllib.request.urlopen(req, timeout=15) as r: body = r.read(); ct = r.headers.get('Content-Type', 'image/jpeg')
+    if not ct.startswith('image/'): raise ValueError('no picture')
+    return body, ct
+
 PRIVATE_DIR = os.path.join(os.path.expanduser('~'), 'jumbotron-private')  # the owner's own photos: never in the program folder, GitHub or updates
 
 def air_mine(q):
@@ -336,7 +412,7 @@ def air_mine(q):
 
 def air_key_status():
     k = _keys(); month = time.strftime('%Y-%m')
-    return json.dumps({'set': bool(k.get('aeroapi')), 'used': k.get('used', 0) if k.get('month') == month else 0, 'limit_at': LOG_MONTH_LIMIT}).encode()
+    return json.dumps({'set': bool(k.get('aeroapi')), 'used': k.get('used', 0) if k.get('month') == month else 0, 'limit_at': LOG_MONTH_LIMIT, 'esri': bool(k.get('esri'))}).encode()
 
 try:
     sys.path.insert(0, HERE); import leds as LEDS
@@ -538,7 +614,10 @@ def track_state():
         a = _mi(r['from']['lat'], r['from']['lon'], L['lat'], L['lon']); b = _mi(L['lat'], L['lon'], r['to']['lat'], r['to']['lon'])
         t['flown'] = a; t['left'] = b; t['prog'] = 0 if L.get('ground') and t.get('state') != 'landed' else (100 if t.get('state') == 'landed' else round(100 * a / max(1, a + b)))
         mph = (L.get('gs') or 0) * 1.15078
-        if t.get('state') == 'air' and mph > 60:
+        fa = fa_eta(t.get('cs')) if t.get('state') == 'air' and t.get('cs') else None
+        if fa and _iso(fa.get('on')):
+            t['eta'] = _iso(fa['on']); t['eta_src'] = 'FlightAware'
+        elif t.get('state') == 'air' and mph > 60:
             alt = L.get('alt') or 0
             cruise = mph if alt >= 20000 else (max(mph, 500) if b > 300 else mph)  # just after takeoff the plane is still slow
             hours = max(0, b - 100) / cruise + min(b, 100) / min(max(mph, 180), 300)
@@ -583,6 +662,33 @@ CMD = {'id': 0, 'cmd': ''}
 def _nm(v):
     if isinstance(v, dict): return v.get('default') or ''
     return v or ''
+def touch_report():
+    """Which kind of desktop the Pi runs and how the touch screen describes itself (one finger or several)."""
+    lines = []
+    st = os.environ.get('XDG_SESSION_TYPE') or ('wayland' if os.environ.get('WAYLAND_DISPLAY') else 'x11' if os.environ.get('DISPLAY') else 'unknown')
+    lines.append('Desktop type: ' + st.upper())
+    try:
+        with open('/proc/bus/input/devices') as f: blocks = f.read().strip().split('\n\n')
+    except Exception as e:
+        return '\n'.join(lines + ['Could not read the input devices: ' + str(e)[:80]])
+    found = 0
+    for b in blocks:
+        name = next((l.split('=', 1)[1].strip('"') for l in b.splitlines() if l.startswith('N: Name=')), '?')
+        absb = next((l.split('=', 1)[1] for l in b.splitlines() if l.startswith('B: ABS=')), '')
+        if not absb: continue
+        try: bits = int(absb.replace(' ', ''), 16)
+        except Exception: continue
+        if not (bits & 1 and bits & 2): continue  # no X/Y position: not a screen or tablet
+        multi = bool(bits >> 0x35 & 1 and bits >> 0x36 & 1)
+        found += 1
+        lines.append('%s: %s' % (name, 'reports SEVERAL fingers (multi-touch)' if multi else 'reports ONE finger only (acts like a mouse)'))
+    if not found: lines.append('No touch screen found')
+    if VSTAT.get('t'):
+        d, t = int(VSTAT.get('d') or 0), int(VSTAT['t'])
+        lines.append('Last goal video (%s, %sx%s): %d of %d pictures skipped%s' % (VSTAT.get('at', ''), VSTAT.get('w'), VSTAT.get('h'), d, t, ' - smooth' if t and d * 50 < t else ' - choppy'))
+    else: lines.append('No goal video played since the Pi started')
+    return '\n'.join(lines)
+
 def check_run():
     steps = []; out = {'steps': steps}
     try:
@@ -605,7 +711,7 @@ def check_run():
                     when = ('OT' if pd.get('periodType') == 'OT' else 'SO' if pd.get('periodType') == 'SO' else {1: '1ST', 2: '2ND', 3: '3RD'}.get(pd.get('number'), '')) + '  ·  ' + str(gl.get('timeInPeriod') or '')
                     ast = [(_nm(x.get('firstName'))[:1] + '. ' + _nm(x.get('lastName'))).upper() + (' (%s)' % x.get('assistsToDate') if x.get('assistsToDate') is not None else '') for x in (gl.get('assists') or [])]
                     SHOTS = {'wrist': 'WRIST SHOT', 'snap': 'SNAP SHOT', 'slap': 'SLAP SHOT', 'backhand': 'BACKHAND', 'tip-in': 'TIP-IN', 'deflected': 'DEFLECTION', 'wrap-around': 'WRAP-AROUND'}
-                    info = {'team': 'NYI', 'first': _nm(gl.get('firstName')).upper(), 'last': _nm(gl.get('lastName')).upper(), 'num': '', 'n': gl.get('goalsToDate') or '',
+                    info = {'pid': str(gl.get('playerId') or ''), 'team': 'NYI', 'first': _nm(gl.get('firstName')).upper(), 'last': _nm(gl.get('lastName')).upper(), 'num': '', 'n': gl.get('goalsToDate') or '',
                             'a1': ast[0] if ast else 'UNASSISTED', 'a2': ast[1] if len(ast) > 1 else '', 'how': SHOTS.get(gl.get('shotType'), ''), 'per': when.split('  ·  ')[0], 'time': str(gl.get('timeInPeriod') or '')}
                     goal = {'clip': str(gl.get('highlightClip') or gl.get('discreteClip')), 'team': 'NYI', 'name': nmv.upper(), 'when': when, 'info': info,
                             'score': '%s %s   ·   %s %s' % (a, gl.get('awayScore', ''), h, gl.get('homeScore', '')), 'ppt': gl.get('pptReplayUrl') or '', 'date': g.get('gameDate', ''), 'vs': h if a == 'NYI' else a}
@@ -742,6 +848,9 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <input type=text id=preg placeholder="Tail number, like N12345"> <input type=file id=pimg accept="image/*"> <button onclick="pup()">Save photo</button><div class=o id=pp></div></div>
 <div class=sec><h2>FlightAware key (logbook)</h2><div class=s>For a plane's last flights. Lookups stop at 900 a month so they stay inside FlightAware's free amount.</div>
 <input type=text id=fak placeholder="Paste the key" style="text-transform:none;width:320px"> <button onclick="fkey()">Save key</button><button class=b2 onclick="fkey(true)">Remove key</button><div class=o id=fk></div></div>
+<div class=sec><h2>Esri map key</h2><div class=s>Makes the plane map sharp everywhere, including the ocean.</div>
+<input type=text id=esk placeholder="Paste the key" style="text-transform:none;width:320px"> <button onclick="ekey()">Save key</button><button class=b2 onclick="ekey(true)">Remove key</button><div class=o id=ek></div></div>
+<div class=sec><h2>Screen check</h2><div class=s>How the screen reports your fingers, and how smoothly the last goal video played.</div><button class=b2 onclick="get('/admin/touch','tc')">Check the screen</button><div class=o id=tc></div></div>
 <div class=sec><h2>The Pi</h2><button onclick="if(confirm('Restart the jumbotron now? The screen goes dark for about a minute.'))post('/admin/reboot','p')">Restart</button>
 <button class=b2 onclick="post('/admin/connect','p')">Set up remote access</button><button class=b2 onclick="get('/admin/status','p')">Remote access status</button><div class=o id=p></div></div>
 <p class=s><a href="/auth/logout">Sign out of this device</a></p>
@@ -756,6 +865,7 @@ async function unf(){await fetch('/track/clear',{method:'POST',headers:{'Accept'
 async function pup(){const f=$('pimg').files[0],r=$('preg').value.trim();if(!f||!r){show('pp','Type the tail number and pick the photo.');return}show('pp','Saving…');
  try{const x=await fetch('/hub/private?reg='+encodeURIComponent(r),{method:'POST',body:f});show('pp',x.ok?'Saved on the Pi as '+r.toUpperCase()+'.':'Did not work: '+await x.text())}catch(e){show('pp','No answer.')}}
 async function fkey(rm){show('fk','Saving…');try{const x=await fetch('/hub/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:rm?'':$('fak').value})});const j=await x.json();$('fak').value='';show('fk',j.set?'Key saved. Lookups this month: '+(j.used||0)+' of '+(j.limit_at||900)+'.':'No key saved.')}catch(e){show('fk','No answer.')}}
+async function ekey(rm){show('ek','Saving…');try{const x=await fetch('/hub/esrikey',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:rm?'':$('esk').value})});const j=await x.json();$('esk').value='';show('ek',j.esri?'Key saved. The plane map switches over the next time it opens (or restart the Pi).':'No key saved.')}catch(e){show('ek','No answer.')}}
 async function post(u,i){show(i,'Working…');try{const j=await (await fetch(u,{method:'POST'})).json();show(i,(j.msg||'')+(j.url?'\\n\\n<a target=_blank href="'+j.url+'">'+j.url+'</a>':'')+(j.log?'\\n'+j.log.join('\\n'):''))}catch(e){show(i,'Sent. If the Pi is restarting, this page stops answering for a minute.')}}
 async function get(u,i){show(i,'Checking…');try{const j=await (await fetch(u)).json();show(i,j.msg)}catch(e){show(i,'No answer.')}}
 </script></body></html>"""
@@ -803,6 +913,8 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes(UPDATE_PAGE.replace('__V__', version()), 'text/html; charset=utf-8')
             if p.path == '/admin':
                 return self.send_bytes(ADMIN_PAGE.replace('__V__', version()), 'text/html; charset=utf-8')
+            if p.path == '/admin/touch':
+                return self.send_bytes(json.dumps({'msg': touch_report()}), 'application/json')
             if p.path == '/admin/status':
                 c, o = _run(['rpi-connect', 'status'], 15)
                 return self.send_bytes(json.dumps({'msg': o or 'no answer'}), 'application/json')
@@ -861,6 +973,11 @@ class H(http.server.SimpleHTTPRequestHandler):
                     if p.path == '/air/log': return self.send_bytes(air_log(q), 'application/json')
                     if p.path == '/air/key': return self.send_bytes(air_key_status(), 'application/json')
                     if p.path == '/air/mine': body, ct = air_mine(q); return self.send_bytes(body, ct)
+                    if p.path == '/air/eta': return self.send_bytes(json.dumps(fa_eta(q.get('cs', [''])[0], near=True) or {}), 'application/json')
+                    if p.path == '/air/esri':
+                        body, ct = air_esri(q)
+                        self.send_response(200); self.send_header('Content-Type', ct); self.send_header('Cache-Control', 'max-age=86400')
+                        self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
                 except PermissionError:
                     return self.send_bytes(b'no', 'text/plain', 403)
                 except FileNotFoundError:
@@ -868,7 +985,38 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes(b'no', 'text/plain', 404)
             if p.path == '/clip':
                 vid = ''.join(ch for ch in urllib.parse.parse_qs(p.query).get('id', [''])[0] if ch.isdigit())
-                return self.send_bytes(clip_info(vid), 'application/json')
+                info = json.loads(clip_info(vid))
+                if urllib.parse.parse_qs(p.query).get('local', [''])[0] == '1':
+                    try:
+                        clip_local(vid, info['mp4']); info['local'] = '/clipfile?id=' + vid
+                    except Exception as e:
+                        info['local_err'] = str(e)[:80]
+                return self.send_bytes(json.dumps(info), 'application/json')
+            if p.path == '/clipfile':
+                vid = ''.join(ch for ch in urllib.parse.parse_qs(p.query).get('id', [''])[0] if ch.isdigit())
+                path = os.path.join(CLIP_DIR, vid + '.mp4')
+                if not vid or not os.path.isfile(path): return self.send_bytes(b'no', 'text/plain', 404)
+                size = os.path.getsize(path); start, end = 0, size - 1; rng = self.headers.get('Range') or ''
+                if rng.startswith('bytes='):
+                    a, _, b = rng[6:].split(',')[0].partition('-')
+                    if a.strip(): start = int(a); end = int(b) if b.strip() else size - 1
+                    elif b.strip(): start = max(0, size - int(b))
+                    end = min(end, size - 1)
+                    self.send_response(206); self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
+                else:
+                    self.send_response(200)
+                self.send_header('Content-Type', 'video/mp4'); self.send_header('Accept-Ranges', 'bytes'); self.send_header('Content-Length', str(end - start + 1)); self.end_headers()
+                with open(path, 'rb') as f:
+                    f.seek(start); left = end - start + 1
+                    while left > 0:
+                        b = f.read(min(262144, left))
+                        if not b: break
+                        self.wfile.write(b); left -= len(b)
+                return
+            if p.path == '/vstat':
+                q2 = urllib.parse.parse_qs(p.query)
+                VSTAT.update({k: ''.join(c for c in q2.get(k, ['0'])[0] if c.isdigit())[:7] for k in ('d', 't', 'w', 'h')}); VSTAT['at'] = time.strftime('%I:%M %p')
+                return self.send_bytes(b'ok', 'text/plain')
             if p.path == '/ppt':
                 u = urllib.parse.parse_qs(p.query).get('u', [''])[0]
                 if urllib.parse.urlparse(u).hostname not in PPT_HOSTS: return self.send_bytes(b'no', 'text/plain', 403)
@@ -945,6 +1093,18 @@ class H(http.server.SimpleHTTPRequestHandler):
                 _save_keys(k)
                 with LOCK:
                     for ck in [c for c in CACHE if str(c).startswith('log:')]: CACHE.pop(ck, None)
+                return self.send_bytes(air_key_status(), 'application/json')
+            except Exception as e:
+                return self.send_bytes(str(e), 'text/plain', 400)
+        if path == '/hub/esrikey':
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                key = json.loads(self.rfile.read(min(n, 8192)) or b'{}').get('key', '')
+                key = ''.join(c for c in str(key) if c.isalnum() or c in '-_.')[:600]
+                k = _keys()
+                if key: k['esri'] = key
+                else: k.pop('esri', None)
+                _save_keys(k)
                 return self.send_bytes(air_key_status(), 'application/json')
             except Exception as e:
                 return self.send_bytes(str(e), 'text/plain', 400)

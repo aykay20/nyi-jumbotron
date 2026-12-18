@@ -143,6 +143,9 @@ function trimInfo(){const k=Object.keys(INFO);if(k.length>1500)k.sort((a,b)=>INF
 const REGIONAL={ENY:['AAL','American Eagle'],JIA:['AAL','American Eagle'],PDT:['AAL','American Eagle'],EDV:['DAL','Delta Connection'],GJS:['UAL','United Express'],JZA:['ACA','Air Canada Express']};
 // time left: right after takeoff a jet is still slow, so the current speed would say 11 hours for JFK to London.
 // Long trips use a normal jet cruising speed until the plane is up high; the last 100 miles are slower (approach).
+const FA={},FAASK={};
+function faEta(cs){if(!cs)return null;const h=FA[cs];if(h&&nowMs()-h.t<30*60e3)return h.v;if(FAASK[cs]&&nowMs()-FAASK[cs]<60e3)return h?h.v:null;FAASK[cs]=nowMs();
+ fetch('/air/eta?cs='+encodeURIComponent(cs)).then(r=>r.json()).then(j=>{FA[cs]={t:nowMs(),v:j&&j.on?j:null};if(j&&j.on&&S.mode==='table'&&!showSet)render(true)}).catch(()=>{});return h?h.v:null}
 function hoursLeft(b,mph,alt){if(!(mph>60))return null;const cruise=(alt||0)>=20000?mph:(b>300?Math.max(mph,500):mph);
  return Math.max(0,b-100)/cruise+Math.min(b,100)/Math.min(Math.max(mph,180),300)}
 function airlineByIcao(c){if(c&&REGIONAL[c])c=REGIONAL[c][0];return c&&AL_ICAO[c]||null}
@@ -169,9 +172,9 @@ function facts(p){
   const icaoType=(ac&&ac.icao_type)||p.t||'';
   const P=pos(p),dist=miles(home(),P);
   let prog=null,status='',tripTxt='';
-  if(o&&d&&o.latitude!=null&&d.latitude!=null){const a=miles({lat:o.latitude,lon:o.longitude},P),b=miles(P,{lat:d.latitude,lon:d.longitude});prog=Math.round(100*a/Math.max(1,a+b));const mph=p.gs*1.15078,hl=p.ground||mph<60?null:hoursLeft(b,mph,p.alt);
+  if(o&&d&&o.latitude!=null&&d.latitude!=null){const a=miles({lat:o.latitude,lon:o.longitude},P),b=miles(P,{lat:d.latitude,lon:d.longitude});prog=Math.round(100*a/Math.max(1,a+b));const mph=p.gs*1.15078;let hl=p.ground||mph<60?null:hoursLeft(b,mph,p.alt);const fa=!p.ground&&b>300?faEta(p.cs):null;const faOn=fa&&Date.parse(fa.on);if(faOn>Date.now())hl=(faOn-Date.now())/3600e3;
    const ht=hl==null||hl<1/60?'':' · about '+(hl>=1?Math.floor(hl)+' h '+String(Math.round(hl%1*60)).padStart(2,'0')+' min':Math.round(hl*60)+' min')+' to go';
-   tripTxt=prog+'% of the way · '+U.dist(a).replace(/\.\d /,' ')+' flown of '+U.dist(a+b).replace(/\.\d /,' ')+ht;}
+   tripTxt=prog+'% of the way · '+U.dist(a).replace(/\.\d /,' ')+' flown of '+U.dist(a+b).replace(/\.\d /,' ')+ht+(faOn>Date.now()?' · lands '+hhmm(faOn)+' (FlightAware)':'');}
   const dDest=d&&d.latitude!=null?miles(P,{lat:d.latitude,lon:d.longitude}):1e9,dOrig=o&&o.latitude!=null?miles(P,{lat:o.latitude,lon:o.longitude}):1e9;
   const city=x=>x&&(x.municipality||x.name)||'';
   if(p.emerg||/^7[567]00$/.test(p.sq))status=({'7700':'Emergency squawk 7700','7600':'Radio problem: squawk 7600','7500':'Hijack code 7500'})[p.sq]||'Emergency: '+p.emerg;
@@ -315,8 +318,9 @@ function tick(){clearTimeout(timer);if(S.mode!=='table'||showSet||alertOn||(FOL&
 let MAP=null,tiles=null,MK=new Map(),homeMk=null,rings=null,rwyLayer=null,aptLayer=null,trailLayer=null,sel=null,picking=false;
 const TILE_URL='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg';
 const ATTR='Planes: <a href="https://adsb.fi">adsb.fi</a> · Map: <a href="https://cloudless.eox.at">EOxCloudless 2025</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025) · Close up in the US: USGS The National Map: Orthoimagery';
-const US_BOUNDS=[[24.3,-125],[49.5,-66.8]];let usgs=null;
-function usgsKind(k){if(!usgs)return;usgs.setUrl('/air/tile?k='+k+'&z={z}&x={x}&y={y}')}
+const US_BOUNDS=[[24.3,-125],[49.5,-66.8]];let usgs=null,ESRI_ON=false,esriLabels=null;
+const ATTR_ESRI='Planes: <a href="https://adsb.fi">adsb.fi</a> · Map: Powered by Esri · Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community';
+function usgsKind(k){if(ESRI_ON&&MAP){if(k==='roads'){if(!esriLabels)esriLabels=L.tileLayer('/air/esri?k=labels&z={z}&x={x}&y={y}',{maxNativeZoom:19,maxZoom:19});esriLabels.addTo(MAP)}else if(esriLabels)MAP.removeLayer(esriLabels);return}if(!usgs)return;usgs.setUrl('/air/tile?k='+k+'&z={z}&x={x}&y={y}')}
 // fetch the sharp photos around the house once, so zooming in there is instant (they are kept on the Pi)
 async function prefetchHome(){const h=home();for(let z=12;z<=16;z++){const n=2**z,cx=(h.lon+180)/360*n,la=h.lat*Math.PI/180,cy=(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n,r=z>=15?2:1;
  for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++){try{await fetch(`/air/tile?k=photo&z=${z}&x=${Math.floor(cx)+dx}&y=${Math.floor(cy)+dy}`)}catch(e){}}}}
@@ -326,6 +330,7 @@ function initMap(){
   MAP.zoomControl.setPosition('bottomleft');
   MAP.attributionControl.setPrefix(false);
   if(window.FT_MAPBASE)window.FT_MAPBASE(MAP,ATTR);   // the web preview brings its own picture
+  else if(ESRI_ON){tiles=L.tileLayer('/air/esri?z={z}&x={x}&y={y}',{maxNativeZoom:19,maxZoom:19,attribution:ATTR_ESRI,keepBuffer:2,updateWhenZooming:false,updateWhenIdle:true}).addTo(MAP)}
   else{tiles=L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR,crossOrigin:false,keepBuffer:2,updateWhenZooming:false,updateWhenIdle:true}).addTo(MAP);
    usgs=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:11,maxNativeZoom:16,maxZoom:19,keepBuffer:2,updateWhenZooming:false,updateWhenIdle:true}).addTo(MAP);
    setTimeout(prefetchHome,8000);
@@ -1066,7 +1071,7 @@ function renderFollow(){
    gate:fr?'Waiting to leave '+(fr.city||fr.code):'Waiting to leave',air:L&&L.vr>500?'Climbing':L&&L.vr<-500?'Heading down':'Cruising',
    lost:'No live position since '+(t.seen?hhmm(t.seen*1000):'a while')+'. This is normal over the ocean or far from land. It comes back when the plane does.',landed:'Stops following by itself in 45 minutes.'}[st]||'';
   const left=t.eta?Math.max(0,t.eta-t.now)/3600:null,lt=left==null?'—':left>=1?Math.floor(left)+' H '+String(Math.round(left%1*60)).padStart(2,'0')+' M':Math.round(left*60)+' MIN';
-  const tiles=[['HEIGHT',L?(L.ground?'ON THE GROUND':U.alt(L.alt)):'—'],['SPEED',L&&!L.ground?U.spd(L.gs):'—'],['LANDS ABOUT',t.eta?hhmm(t.eta*1000):'—'],['TIME LEFT',st==='air'?lt:'—']];
+  const tiles=[['HEIGHT',L?(L.ground?'ON THE GROUND':U.alt(L.alt)):'—'],['SPEED',L&&!L.ground?U.spd(L.gs):'—'],[t.eta_src?'LANDS (FLIGHTAWARE)':'LANDS ABOUT',t.eta?hhmm(t.eta*1000):'—'],['TIME LEFT',st==='air'?lt:'—']];
   const ev=(t.events||[]).slice(-4).reverse();
   view.innerHTML=`<div class="card" style="background:#071634;color:#fff;padding:26px 36px">
  <svg width="1024" height="600" viewBox="0 0 1024 600" aria-hidden="true" style="position:absolute;inset:0"><g stroke="#0e2552"><path d="M0 150H1024M0 300H1024M0 450H1024M256 0V600M512 0V600M768 0V600"/></g></svg>
@@ -1100,6 +1105,7 @@ async function start(){
   try{AIRLINES=await (await fetch('data/airlines.json')).json();for(const a of AIRLINES)if(a.icao)AL_ICAO[a.icao]=a}catch(e){}
   try{AIRPORTS=await (await fetch('data/airports.json')).json()}catch(e){}
   try{AIRPORTS2=await (await fetch('data/airports-medium.json')).json()}catch(e){}
+  try{ESRI_ON=!!(await (await fetch('/air/key')).json()).esri}catch(e){}
   await folPoll();
   if(S.mode==='map'){render();fitHome()}else render();
   poll();setTimeout(teamPoll,1500);setTimeout(watchPoll,3000);keyStatus();
@@ -1113,3 +1119,21 @@ if(window.parent!==window){document.addEventListener('keydown',e=>{if(e.target&&
  let ftTaps=[];document.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,a,input,select,label,.set,.leaflet-container'))return;const n=performance.now();ftTaps=ftTaps.filter(t=>n-t<1200);ftTaps.push(n);if(ftTaps.length>=3){ftTaps=[];parent.postMessage('ft:tap3','*')}});}
 /* tapping a Planespotters photo opens its page; inside the jumbotron the page opens over the screen with a BACK button */
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a.pslink');if(!a||window.parent===window)return;e.preventDefault();parent.postMessage('ft:open:'+a.href,'*')},true);
+
+// ===== pop-up keyboard for every box you type in (watch list, keys, latitude…), so no real keyboard is needed =====
+(function(){const kb=document.createElement('div');kb.id='osk';kb.className='osk';let id=null;
+ const R=['1234567890','QWERTYUIOP','ASDFGHJKL-','ZXCVBNM._'];
+ kb.innerHTML=R.map(r=>'<div>'+[...r].map(c=>`<button data-o="${c}">${c}</button>`).join('')+'</div>').join('')
+  +'<div><button data-o="AB" class="w">abc</button><button data-o="SP" class="w2">space</button><button data-o="DEL" class="w">⌫</button><button data-o="OK" class="w ok">Done</button></div>';
+ let lower=false;document.body.appendChild(kb);
+ const box=()=>id&&document.getElementById(id);
+ function show(el){if(!el.id)el.id='in'+Math.random().toString(36).slice(2,7);id=el.id;kb.classList.add('on');document.body.classList.add('oskopen');setTimeout(()=>{try{el.scrollIntoView({block:'center'})}catch(e){}},50);}
+ function hide(){id=null;kb.classList.remove('on');document.body.classList.remove('oskopen');}
+ document.addEventListener('focusin',e=>{const el=e.target;if(el&&el.tagName==='INPUT'&&el.id!=='addr'&&!/^(checkbox|radio|range|file|color)$/.test(el.type))show(el);});
+ kb.addEventListener('pointerdown',e=>e.preventDefault());// keep the box focused
+ kb.addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(!b)return;e.stopPropagation();const k=b.dataset.o,el=box();
+  if(k==='OK'||!el){hide();el&&el.blur();return}
+  if(k==='AB'){lower=!lower;kb.querySelectorAll('[data-o]').forEach(x=>{if(/^[A-Z]$/i.test(x.dataset.o)&&x.dataset.o.length===1)x.textContent=lower?x.dataset.o.toLowerCase():x.dataset.o});b.textContent=lower?'ABC':'abc';return}
+  let v=el.value;v=k==='DEL'?v.slice(0,-1):v+(k==='SP'?' ':/^[A-Z]$/.test(k)&&lower?k.toLowerCase():k);
+  el.value=v.slice(0,el.maxLength>0?el.maxLength:200);el.dispatchEvent(new Event('input',{bubbles:true}));});
+ window.__osk={show,hide};})();

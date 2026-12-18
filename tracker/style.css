@@ -187,3 +187,11 @@ button[aria-pressed=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}
 .pbtn.watch svg,.pbtn.team svg{color:#ffd23d!important}
 .wchip{display:inline-flex;align-items:center;gap:8px;background:#1a2133;border:1px solid #33405c;border-radius:20px;padding:4px 6px 4px 14px;font-size:15px}
 .wchip button{min-height:0;width:30px;height:30px;padding:0;border-radius:50%}
+
+/* pop-up keyboard */
+.osk{position:fixed;left:0;right:0;bottom:0;background:rgba(5,16,40,.97);border-top:3px solid #f47a2a;padding:6px 8px 8px;z-index:2000;display:none;pointer-events:auto}
+.osk.on{display:block}
+.osk div{display:flex;gap:5px;justify-content:center;margin:4px 0}
+.osk button{min-width:84px;font:700 22px Barlow,sans-serif;padding:9px 0;border-radius:7px;border:1px solid #1d3a75;background:#0e2552;color:#fff}
+.osk button.w{min-width:120px}.osk button.w2{min-width:360px}.osk button.ok{background:#f47a2a;border-color:#f47a2a;color:#120800}
+body.oskopen .set .body{padding-bottom:300px}
