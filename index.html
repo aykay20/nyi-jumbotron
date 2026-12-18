@@ -1250,7 +1250,7 @@ getJSON=async function(p){if(!TEST)return realGet(p);const g=testGame();if(!g){s
  if(p==='standings/now')return TSTAND;if(p.startsWith('club-stats'))return TSTATS;if(p==='score/now')return {games:TOTHER};
  if(p.startsWith('score/'))return {games:[g]};if(p.includes('play-by-play')){const el=(performance.now()-TEST)/1000;return {awayTeam:{id:2,abbrev:'NYI'},homeTeam:{id:21,abbrev:'COL'},rosterSpots:TROST,plays:TPLAYS.filter(q=>q._s<=el)};}return {};};
 function clearScenes(){const all=[S.scene].concat(S.queue||[]);for(const q of all){if(q&&q.cleanup){try{q.cleanup();}catch(e){}q.cleanup=null;}}S.queue=[];S.scene=null;
- try{document.querySelectorAll('video').forEach(v=>{if(v.style&&v.style.position==='fixed'){v.pause();v.remove();}});}catch(e){}
+ try{hideFrame();document.querySelectorAll('video').forEach(v=>{if(v!==VD&&v.style&&v.style.position==='fixed'){v.pause();v.remove();}});}catch(e){}
  try{if(window.stopFx)stopFx();}catch(e){}try{clearInterval(hornTimer);horn.pause();}catch(e){}try{oppSnd.pause();}catch(e){}try{if(WINSONG){WINSONG.pause();WINSONG=null;}}catch(e){}try{led('idle');}catch(e){}}
 function resetState(){clearScenes();Object.assign(S,{mode:'boot',game:null,sched:null,schedAt:0,activeId:null,doneId:null,goalsSeen:null,queue:[],scene:null,roster:{}});}
 function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);loadInfo(true);}

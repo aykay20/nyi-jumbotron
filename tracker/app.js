@@ -165,7 +165,7 @@ function facts(p){
   const icaoType=(ac&&ac.icao_type)||p.t||'';
   const P=pos(p),dist=miles(home(),P);
   let prog=null,status='',tripTxt='';
-  if(o&&d&&o.latitude!=null&&d.latitude!=null){const a=miles({lat:o.latitude,lon:o.longitude},P),b=miles(P,{lat:d.latitude,lon:d.longitude});prog=Math.round(100*a/Math.max(1,a+b));const mph=p.gs*1.15078,hl=hoursLeft(b,mph,p.alt);
+  if(o&&d&&o.latitude!=null&&d.latitude!=null){const a=miles({lat:o.latitude,lon:o.longitude},P),b=miles(P,{lat:d.latitude,lon:d.longitude});prog=Math.round(100*a/Math.max(1,a+b));const mph=p.gs*1.15078,hl=p.ground||mph<60?null:hoursLeft(b,mph,p.alt);
    const ht=hl==null||hl<1/60?'':' · about '+(hl>=1?Math.floor(hl)+' h '+String(Math.round(hl%1*60)).padStart(2,'0')+' min':Math.round(hl*60)+' min')+' to go';
    tripTxt=prog+'% of the way · '+U.dist(a).replace(/\.\d /,' ')+' flown of '+U.dist(a+b).replace(/\.\d /,' ')+ht;}
   const dDest=d&&d.latitude!=null?miles(P,{lat:d.latitude,lon:d.longitude}):1e9,dOrig=o&&o.latitude!=null?miles(P,{lat:o.latitude,lon:o.longitude}):1e9;
@@ -695,7 +695,7 @@ function setBody(){
    +row('Set it',`<button data-act="pick" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Pick my house on the map</button>`,'Move the map until the cross is on your house, then tap Save. It stays on this screen only.')
    +row('Or type it',`<input id="hLat" inputmode="decimal" placeholder="Latitude" aria-label="Latitude" value="${HOME?HOME.lat.toFixed(4):''}"><input id="hLon" inputmode="decimal" placeholder="Longitude" aria-label="Longitude" value="${HOME?HOME.lon.toFixed(4):''}"><button data-act="hsave">Save</button>`,homeMsg||'For AvGeeks who know their coordinates. Example: 40.6413 and -73.7781 is JFK.')
    +row('Near means within',ch('radius',5,'5 mi')+ch('radius',10,'10 mi')+ch('radius',15,'15 mi')+ch('radius',25,'25 mi'));
-  case 'about':return `<div class="credits">
+  case 'about':return `<div class="shout"><div class="s1">A KANNER KREATIONS PRODUCTION</div><div class="s2">Dreamed up, designed and built by AK</div><div class="s3">Islanders jumbotron · flight tracker · LED goal lights</div></div><div class="credits">
    <p><b>Live planes:</b> <a href="https://adsb.fi">adsb.fi</a> open data, for personal, non-commercial use.</p>
    <p><b>Plane and route facts:</b> adsbdb.com. Route data by David Taylor, Edinburgh and Jim Mason, Glasgow. Routes come from flight schedules, so now and then one is wrong.</p>
    <p><b>Plane photos:</b> Planespotters.net and airport-data.com, by their photographers (named under each photo).</p>

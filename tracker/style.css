@@ -125,3 +125,9 @@ button[aria-pressed=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}
 .tt-msg{font-size:26px;font-weight:700}.tt-n{font-family:'Barlow Condensed';font-weight:800;font-size:200px;line-height:1;color:#f47a2a}.tt-sub{font-size:22px;color:#b9c6e4}
 .ttest button{margin-top:24px;font:800 22px Barlow,sans-serif;padding:12px 30px;border-radius:8px;border:0;background:#f47a2a;color:#120800}
 .tt-dot{position:fixed;width:70px;height:70px;margin:-35px 0 0 -35px;border-radius:50%;border:4px solid #fff;background:rgba(244,122,42,.4);pointer-events:none}
+
+/* the creator's credit at the top of About */
+.shout{background:linear-gradient(135deg,#f47a2a,#c2410c);border-radius:12px;padding:18px 22px;margin-bottom:16px;text-align:center;box-shadow:0 6px 20px rgba(244,122,42,.35)}
+.shout .s1{font-family:'Barlow Condensed';font-weight:800;font-size:40px;letter-spacing:3px;color:#fff;line-height:1}
+.shout .s2{font-family:'Barlow Condensed';font-weight:700;font-size:24px;color:#071634;margin-top:6px;letter-spacing:1px}
+.shout .s3{font-size:14px;color:#fff;opacity:.9;margin-top:6px;letter-spacing:1px}
