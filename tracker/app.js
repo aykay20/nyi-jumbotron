@@ -1114,9 +1114,9 @@ window.__ft={go(m,skin){scr.querySelectorAll('.alertov,.camov').forEach(x=>x.rem
 start();
 })();
 
-/* inside the jumbotron: pass the hockey keys and a quick triple tap up to the hockey screen */
+/* inside the jumbotron: pass the hockey keys up to the hockey screen */
 if(window.parent!==window){document.addEventListener('keydown',e=>{if(e.target&&e.target.closest&&e.target.closest('input,textarea'))return;if(!e.ctrlKey&&!e.altKey&&/^(t|T|w|W|r|R|u|U|Escape)$/.test(e.key))parent.postMessage('ft:key:'+e.key,'*')});
- let ftTaps=[];document.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,a,input,select,label,.set,.leaflet-container'))return;const n=performance.now();ftTaps=ftTaps.filter(t=>n-t<1200);ftTaps.push(n);if(ftTaps.length>=3){ftTaps=[];parent.postMessage('ft:tap3','*')}});}
+ /* no triple-tap test any more: the test game starts only from the menu button */}
 /* tapping a Planespotters photo opens its page; inside the jumbotron the page opens over the screen with a BACK button */
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a.pslink');if(!a||window.parent===window)return;e.preventDefault();parent.postMessage('ft:open:'+a.href,'*')},true);
 
@@ -1136,4 +1136,6 @@ document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest
   if(k==='AB'){lower=!lower;kb.querySelectorAll('[data-o]').forEach(x=>{if(/^[A-Z]$/i.test(x.dataset.o)&&x.dataset.o.length===1)x.textContent=lower?x.dataset.o.toLowerCase():x.dataset.o});b.textContent=lower?'ABC':'abc';return}
   let v=el.value;v=k==='DEL'?v.slice(0,-1):v+(k==='SP'?' ':/^[A-Z]$/.test(k)&&lower?k.toLowerCase():k);
   el.value=v.slice(0,el.maxLength>0?el.maxLength:200);el.dispatchEvent(new Event('input',{bubbles:true}));});
+ document.addEventListener('pointerdown',e=>{if(!id)return;const t=e.target;if(t.closest&&(t.closest('#osk')||(t.tagName==='INPUT'&&t.id!=='addr')))return;setTimeout(()=>{const a=document.activeElement;if(!(a&&a.tagName==='INPUT'&&a.id!=='addr'))hide();},60);},true);
+ setInterval(()=>{if(id&&!document.getElementById(id))hide();if(id&&!document.querySelector('.set'))hide();},400);
  window.__osk={show,hide};})();

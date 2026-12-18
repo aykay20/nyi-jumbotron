@@ -1,13 +1,13 @@
-KANNER KREATIONS JUMBOTRON - version 6.6
+KANNER KREATIONS JUMBOTRON - version 6.7
 UPDATES INSTALL THEMSELVES: the Pi checks GitHub every hour, never during a game.
 KEYS ON THE PI'S KEYBOARD (while the jumbotron is showing):
-  T = test: replays the NYI @ COL game in about 4.5 minutes, with a TV timeout and a power play (tapping the screen 3 times quickly does the same)
+  T = test: replays the NYI @ COL game in about 4.5 minutes, with a TV timeout and a power play (or Test game in the touch menu)
   W = preview of the "Islanders win" celebration
   R = game recap of the last game: every goal's NHL video, one after another (Esc stops it)
   U = shows the address for updating from your computer
   Esc = stop anything that's playing (test, win preview, videos)
   C = system check: NHL goal video + 3D replay (or open <address>:8765/check on a computer)
-  Tap the screen once = menu. Tap 3 times quickly = test game.
+  Tap the screen once = menu (Test game is in the menu).
 CONTROLS: on a phone or computer at home, open http://<pi name>.local:8765 (press U on the Pi to see it). First visit: make up an access code.
 PLANE SCREEN EXTRAS: arrival cam (planes lining up to land), the Islanders team plane, a watch list with alerts, and a logbook of a plane's last flights (needs a FlightAware key, saved on the control page).
   Watch-list photos are saved from the control page into ~/jumbotron-private on the Pi only.

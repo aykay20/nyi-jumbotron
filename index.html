@@ -1214,7 +1214,7 @@ function intCard(t){const G=S.game;const n=(G.pd&&G.pd.number)||1;
  cardScene(`${ORD(n)} INTERMISSION`,`${n<3?ORD(n+1)+' PERIOD':'OVERTIME'} IN ${G.clock}`,[G.away.score,G.home.score],t);}
 
 
-// ===== TEST MODE: press T on the keyboard, or tap the screen 3 times quickly =====
+// ===== TEST MODE: press T on the keyboard, or Test game in the touch menu =====
 const TP=(pid,f,l,n,pos,tid)=>({teamId:tid,playerId:pid,firstName:{default:f},lastName:{default:l},sweaterNumber:n,positionCode:pos,headshot:'https://assets.nhle.com/mugs/nhl/20262027/'+(tid==2?'NYI':'COL')+'/'+pid+'.png'});
 const TROST=[TP(8481711,'Matias','Maccelli',63,'L',2),TP(8478462,'Nicolas','Roy',10,'C',21),TP(8477500,'Bo','Horvat',14,'C',2),TP(8478445,'Mathew','Barzal',13,'C',2),TP(8478009,'Ilya','Sorokin',30,'G',2),
  TP(8476429,'Scott','Mayfield',24,'D',2),TP(8480448,'Parker','Kelly',17,'C',21),TP(8480069,'Cale','Makar',8,'D',21),TP(8477492,'Nathan','MacKinnon',29,'C',21),TP(8478406,'Mackenzie','Blackwood',39,'G',21),TP(8477476,'Artturi','Lehkonen',62,'L',21)];
@@ -1267,15 +1267,14 @@ function onKey(e){if(e.ctrlKey||e.altKey)return;if(e.key=='Escape'&&FALERT){faCl
  if(e.key=='Escape'&&!TEST)clearScenes();if(e.key=='u'||e.key=='U')S.showIp=performance.now();if(e.key=='w'||e.key=='W'){try{ac();}catch(er){}S.preview=performance.now();playWinVideo();}
  if(e.key=='t'||e.key=='T')startTest();if(e.key=='Escape'&&TEST)stopTest();}
 window.addEventListener('keydown',onKey);
-// keys and triple taps made while the plane screen is showing are passed up from the tracker
-window.addEventListener('message',e=>{if(!FT||e.source!==FT.contentWindow||typeof e.data!=='string')return;if(e.data.startsWith('ft:key:'))onKey({key:e.data.slice(7)});if(e.data==='ft:tap3'){TEST?stopTest():startTest();}if(e.data.startsWith('ft:open:'))openPage(e.data.slice(8));if(e.data==='ft:night:on')setNight(true);if(e.data==='ft:night:off')setNight(false);});
+// keys pressed while the plane screen is showing are passed up from the tracker
+window.addEventListener('message',e=>{if(!FT||e.source!==FT.contentWindow||typeof e.data!=='string')return;if(e.data.startsWith('ft:key:'))onKey({key:e.data.slice(7)});if(e.data.startsWith('ft:open:'))openPage(e.data.slice(8));if(e.data==='ft:night:on')setNight(true);if(e.data==='ft:night:off')setNight(false);});
 let PAGE=null;function closePage(){if(PAGE){PAGE.remove();PAGE=null;}}
 function openPage(u){if(!/^https:\/\/www\.planespotters\.net\//.test(u))return;closePage();PAGE=document.createElement('div');PAGE.style.cssText='position:fixed;inset:0;z-index:20;background:#fff';
  const f=document.createElement('iframe');f.src=u;f.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0';PAGE.appendChild(f);
  const b=document.createElement('button');b.textContent='\u2190 BACK';b.style.cssText='position:absolute;right:16px;bottom:16px;z-index:2;font:800 26px sans-serif;padding:14px 26px;border:0;border-radius:10px;background:#f47a2a;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.4)';b.onclick=closePage;PAGE.appendChild(b);
  document.body.appendChild(PAGE);const me=PAGE;setTimeout(()=>{if(PAGE===me)closePage();},120000);}
 let taps=[],tapTimer=0;window.addEventListener('pointerdown',()=>{const n=performance.now();taps=taps.filter(t=>n-t<1200);taps.push(n);clearTimeout(tapTimer);
- if(taps.length>=3){taps=[];closeMenu();TEST?stopTest():startTest();return;}
  if(taps.length===1&&!DEMO)tapTimer=setTimeout(()=>{if(taps.length===1&&!MENU)openMenu();},500);});
 
 // ---- the frame loop ----
