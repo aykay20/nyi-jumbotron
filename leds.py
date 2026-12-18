@@ -14,10 +14,13 @@ try:
     strip = PixelStrip(COUNT, 18, 800000, 10, False, BRIGHT, 0); strip.begin()
 except Exception:
     strip = None
-STATE = {'fx': 'idle', 'since': time.time()}
-def set_fx(fx):
-    if fx not in ('idle', 'horn', 'opp', 'pp', 'pk', 'en', 'win', 'off'): return
+STATE = {'fx': 'idle', 'since': time.time(), 'color': RED}
+def set_fx(fx, color=None):
+    if fx not in ('idle', 'horn', 'opp', 'pp', 'pk', 'en', 'win', 'off', 'alert'): return
     STATE['fx'] = fx; STATE['since'] = time.time()
+    if fx == 'alert':  # flight tracker alert: flashes for 8 seconds in the chosen color (red unless told otherwise)
+        try: STATE['color'] = tuple(int(color[i:i + 2], 16) for i in (0, 2, 4)) if color and len(color) == 6 else RED
+        except ValueError: STATE['color'] = RED
 def _px(i, c, k=1.0):
     strip.setPixelColor(i, Color(int(c[0] * k), int(c[1] * k), int(c[2] * k)))
 def _frame(t):
@@ -25,6 +28,7 @@ def _frame(t):
     if fx == 'horn' and age > 45: set_fx('idle'); fx = 'idle'      # the horn is 45 seconds
     if fx == 'opp' and age > 4: set_fx('idle'); fx = 'idle'
     if fx == 'win' and age > 240: set_fx('idle'); fx = 'idle'
+    if fx == 'alert' and age > 8: set_fx('idle'); fx = 'idle'
     for i in range(COUNT):
         if fx == 'idle': _px(i, BLUE if (i // 6) % 2 else ORANGE, 0.25 + 0.1 * math.sin(t * 1.2))
         elif fx == 'horn': _px(i, ORANGE if ((i + int(t * 30)) // 5) % 2 else BLUE, 1.0)
@@ -34,6 +38,9 @@ def _frame(t):
         elif fx == 'opp': _px(i, RED, max(0.05, 1 - age / 1.5) if age < 1.5 else 0.1)
         elif fx == 'pp': _px(i, RED, 0.35 + 0.35 * math.sin(t * 3))
         elif fx == 'pk': _px(i, BLUE, 0.35 + 0.35 * math.sin(t * 3))
+        elif fx == 'alert':
+            if STATE['color'] == (0, 0, 0): _px(i, (255, 0, 0) if ((i * 7 + int(t * 20)) % 60) < 20 else (255, 200, 0) if ((i * 7 + int(t * 20)) % 60) < 40 else (0, 120, 255), 1.0)  # rainbow
+            else: _px(i, STATE['color'], 1.0 if int(t * 6) % 2 else 0.15)
         elif fx == 'en': _px(i, RED if int(t * 4) % 2 else (0, 0, 0), 1.0)
         else: _px(i, (0, 0, 0))
     strip.show()

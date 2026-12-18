@@ -1163,7 +1163,7 @@ async function poll(gen){if(gen===undefined)gen=S.gen;if(gen!==S.gen)return;S.la
     if(S.mode==='int'&&was==='live'&&!TEST)intermissionReplays(game.id,(G.pd&&G.pd.number)||1);}
   }else if(done&&(Date.now()-new Date(done.startTimeUTC))<8*3600e3){
    if(S.mode!=='final'||!S.game){const day=(done.gameDate||'').slice(0,10);let game=done;try{const sc=await getJSON('score/'+day);game=(sc.games||[]).find(x=>x.id==done.id)||done;}catch(e){}
-    const G=buildG(game);wantLogo(game.awayTeam);wantLogo(game.homeTeam);G_AWAY=G.away.ab;G_HOME=G.home.ab;S.game=G;S.mode='final';}
+    const G=buildG(game);wantLogo(game.awayTeam);wantLogo(game.homeTeam);G_AWAY=G.away.ab;G_HOME=G.home.ab;S.game=G;S.mode='final';if(!S.finalAt)S.finalAt=Math.min(Date.now(),new Date(done.startTimeUTC).getTime()+3*3600e3);}
   }else{S.game=null;S.mode='next';}
   S.err=0;S.lastOK=Date.now();if(!TEST)fetch('/mode?m='+S.mode).catch(()=>{});
   if(['next','pre','int','final'].includes(S.mode))loadInfo(false);
@@ -1253,8 +1253,21 @@ let taps=[];window.addEventListener('pointerdown',()=>{const n=performance.now()
 
 // ---- the frame loop ----
 let t0=performance.now()/1000,modeAt=t0,lastMode='';
+// ---- flight tracker (from the tracker project): shown on top when there is no hockey to show ----
+// hockey owns the screen from 1 hour before puck drop until 20 minutes after the final horn; tap once to bring the planes back after the tracker's hockey button
+let FT=null,FT_OFF=0;const FT_BEFORE=60*60e3,FT_AFTER=20*60e3;
+function ftWanted(){if(DEMO||TEST||S.scene||S.queue.length||(S.preview&&performance.now()-S.preview<21000)||Date.now()<=FT_OFF)return false;
+ const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE)return false;
+ if(S.mode==='next')return true;if(S.mode==='final')return !!S.finalAt&&Date.now()-S.finalAt>FT_AFTER;return false;}
+function ftTick(){const on=ftWanted();
+ if(on&&!FT){FT=document.createElement('iframe');FT.src='tracker/index.html';FT.allow='autoplay';FT.setAttribute('frameborder','0');FT.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:5;background:#000';document.body.appendChild(FT);}
+ if(FT)FT.style.display=on?'block':'none';return on;}
+window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}});
+window.addEventListener('pointerdown',()=>{if(FT_OFF&&!TEST&&['next','final'].includes(S.mode))FT_OFF=0;});
+
 function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
  try{
+  if(ftTick()){requestAnimationFrame(frame);return;}
   if(!S.scene&&S.queue.length){S.scene=S.queue.shift();S.sceneT0=now;try{S.scene.onStart&&S.scene.onStart();}catch(e){}}
   if(!S.scene||S.scene.name!=='clip')hideFrame();
   if(S.scene&&((now-S.sceneT0)>=S.scene.dur||S.scene.done)&&S.scene.cleanup){try{S.scene.cleanup();}catch(e){}S.scene.cleanup=null;}

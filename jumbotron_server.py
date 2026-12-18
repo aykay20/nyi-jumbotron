@@ -3,7 +3,7 @@
 #  - shows the screen files to the browser
 #  - fetches NHL data, logos, photos and goal-replay data for it
 #  - lets you update the jumbotron from any computer on your Wi-Fi: http://<pi address>:8765/update
-import http.server, socketserver, urllib.request, urllib.parse, os, time, threading, json, socket, zipfile, io, shutil, tempfile, sys
+import http.server, socketserver, urllib.request, urllib.parse, urllib.error, os, time, threading, json, socket, zipfile, io, shutil, tempfile, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 NHL = os.environ.get('JUMBO_NHL', 'https://api-web.nhle.com/v1/')
 IMG_HOSTS = ('assets.nhle.com',)
@@ -54,6 +54,93 @@ def clip_info(vid):
     out = json.dumps({'mp4': best['src'], 'seconds': (j.get('duration') or 0) / 1000.0}).encode()
     with LOCK: CACHE[url] = (time.time(), out, 'application/json')
     return out
+
+# ---------- flight tracker data (shown when there is no game) ----------
+# Live planes: adsb.fi open data (personal, non-commercial use; at most 1 request a second; the screen credits adsb.fi).
+# Plane and route facts: adsbdb.com. Airline logos: Soaring Symbols on the jsDelivr CDN, saved on the Pi after the first download.
+ADSBFI = os.environ.get('JUMBO_ADSBFI', 'https://opendata.adsb.fi/api/')
+ADSBDB = os.environ.get('JUMBO_ADSBDB', 'https://api.adsbdb.com/v0/')
+LOGO_CDN = os.environ.get('JUMBO_LOGOS', 'https://cdn.jsdelivr.net/npm/soaring-symbols@0.6.5/dist/airlines/')
+PHOTO_HOSTS = tuple(os.environ.get('JUMBO_PHOTO_HOSTS', 'airport-data.com').split(','))
+LOGO_DIR = os.path.join(HERE, 'tracker_cache', 'logos')
+AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0}
+AIR_LOCK = threading.Lock()
+
+def _air_get(url, kind, gap):
+    """One request to adsb.fi or adsbdb, spaced at least `gap` seconds apart per service."""
+    with AIR_LOCK:
+        now = time.time()
+        if now < AIR[kind + '_pause']: raise ValueError('waiting, the service asked us to slow down')
+        wait = max(0.0, AIR[kind + '_next'] - now)
+        AIR[kind + '_next'] = now + wait + gap
+    if wait: time.sleep(wait)
+    req = urllib.request.Request(url, headers={'User-Agent': 'KannerKreationsJumbotron/4 (home flight tracker)'})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r: return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            with AIR_LOCK: AIR[kind + '_pause'] = time.time() + 120
+        return e.code, e.read() or b''
+
+def air_near(q):
+    lat = max(-85.0, min(85.0, float(q.get('lat', ['0'])[0])))
+    lon = ((float(q.get('lon', ['0'])[0]) + 180) % 360) - 180
+    dist = max(1, min(250, int(float(q.get('dist', ['25'])[0]))))
+    url = ADSBFI + 'v3/lat/%.2f/lon/%.2f/dist/%d' % (lat, lon, dist)
+    with LOCK:
+        hit = CACHE.get(url)
+        if hit and time.time() - hit[0] < 4: return hit[1]
+    try:
+        code, body = _air_get(url, 'fi', 1.1)
+    except Exception:
+        if hit: return hit[1]
+        raise
+    if code != 200:
+        if hit: return hit[1]
+        raise ValueError('adsb.fi answered %s' % code)
+    with LOCK: CACHE[url] = (time.time(), body, 'application/json')
+    return body
+
+def air_info(q):
+    hexid = ''.join(c for c in q.get('hex', [''])[0].lower() if c in '0123456789abcdef')[:6]
+    cs = ''.join(c for c in q.get('cs', [''])[0].upper() if c.isalnum())[:8]
+    if len(hexid) != 6: raise ValueError('bad plane code')
+    key = 'info:' + hexid + ':' + cs
+    with LOCK:
+        hit = CACHE.get(key)
+        if hit and time.time() - hit[0] < 6 * 3600: return hit[1]
+    out = {'aircraft': None, 'flightroute': None}
+    code, body = _air_get(ADSBDB + 'aircraft/' + hexid + (('?callsign=' + cs) if len(cs) >= 3 else ''), 'db', 1.0)
+    if code == 200:
+        r = json.loads(body).get('response') or {}
+        if isinstance(r, dict): out['aircraft'] = r.get('aircraft'); out['flightroute'] = r.get('flightroute')
+    elif code != 404: raise ValueError('adsbdb answered %s' % code)
+    if out['flightroute'] is None and len(cs) >= 3 and code == 404:
+        c2, b2 = _air_get(ADSBDB + 'callsign/' + cs, 'db', 1.0)
+        if c2 == 200:
+            r = json.loads(b2).get('response') or {}
+            if isinstance(r, dict): out['flightroute'] = r.get('flightroute')
+    body = json.dumps(out).encode()
+    with LOCK: CACHE[key] = (time.time(), body, 'application/json')
+    return body
+
+def air_photo(q):
+    u = q.get('u', [''])[0]; h = (urllib.parse.urlparse(u).hostname or '').lower()
+    if urllib.parse.urlparse(u).scheme not in ('http', 'https') or not any(h == d or h.endswith('.' + d) for d in PHOTO_HOSTS): raise PermissionError
+    return fetch(u, 86400)
+
+def air_logo(q):
+    slug = q.get('slug', [''])[0]; kind = q.get('v', ['logo'])[0]
+    if not slug or any(c not in 'abcdefghijklmnopqrstuvwxyz0123456789-' for c in slug) or kind not in ('logo', 'logo-dark', 'icon', 'icon-dark'): raise PermissionError
+    path = os.path.join(LOGO_DIR, slug + '__' + kind + '.svg')
+    if os.path.isfile(path):
+        with open(path, 'rb') as f: return f.read()
+    body, ct = fetch(LOGO_CDN + slug + '/' + kind + '.svg', 3600)
+    if not body.lstrip()[:200].lower().startswith((b'<svg', b'<?xml')): raise ValueError('not a logo')
+    os.makedirs(LOGO_DIR, exist_ok=True)
+    with open(path + '.tmp', 'wb') as f: f.write(body)
+    os.replace(path + '.tmp', path)
+    return body
 
 try:
     sys.path.insert(0, HERE); import leds as LEDS
@@ -130,7 +217,8 @@ class H(http.server.SimpleHTTPRequestHandler):
             if not self.local_only():  # other computers may only use the update page
                 return self.send_bytes('Open /update to update the jumbotron.', 'text/plain', 403)
             if p.path == '/led':
-                if LEDS: LEDS.set_fx(urllib.parse.parse_qs(p.query).get('fx', [''])[0])
+                lq = urllib.parse.parse_qs(p.query)
+                if LEDS: LEDS.set_fx(lq.get('fx', [''])[0], lq.get('c', [''])[0])
                 return self.send_bytes('ok', 'text/plain')
             if p.path == '/mode':
                 STATE['mode'] = urllib.parse.parse_qs(p.query).get('m', ['?'])[0]; STATE['mode_at'] = time.time()
@@ -142,6 +230,16 @@ class H(http.server.SimpleHTTPRequestHandler):
                 u = urllib.parse.parse_qs(p.query).get('u', [''])[0]
                 if urllib.parse.urlparse(u).hostname not in IMG_HOSTS: return self.send_bytes(b'no', 'text/plain', 403)
                 body, ct = fetch(u, 86400); return self.send_bytes(body, ct)
+            if p.path.startswith('/air/'):
+                q = urllib.parse.parse_qs(p.query)
+                try:
+                    if p.path == '/air/near': return self.send_bytes(air_near(q), 'application/json')
+                    if p.path == '/air/info': return self.send_bytes(air_info(q), 'application/json')
+                    if p.path == '/air/photo': body, ct = air_photo(q); return self.send_bytes(body, ct)
+                    if p.path == '/air/logo': return self.send_bytes(air_logo(q), 'image/svg+xml')
+                except PermissionError:
+                    return self.send_bytes(b'no', 'text/plain', 403)
+                return self.send_bytes(b'no', 'text/plain', 404)
             if p.path == '/clip':
                 vid = ''.join(ch for ch in urllib.parse.parse_qs(p.query).get('id', [''])[0] if ch.isdigit())
                 return self.send_bytes(clip_info(vid), 'application/json')

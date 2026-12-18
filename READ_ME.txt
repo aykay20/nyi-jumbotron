@@ -1,10 +1,15 @@
-KANNER KREATIONS JUMBOTRON - version 4.4
+KANNER KREATIONS JUMBOTRON - version 4.7
 UPDATES INSTALL THEMSELVES: the Pi checks GitHub (OWNER/jumbotron) every hour, never during a game.
 KEYS ON THE PI'S KEYBOARD (while the jumbotron is showing):
   T = test: replays the NYI @ COL game in about 4.5 minutes, with a TV timeout and a power play (tapping the screen 3 times quickly does the same)
   W = preview of the "Islanders win" celebration
   R = game recap of the last game: every goal's NHL video, one after another (Esc stops it)
   U = shows the address for updating from your computer
-  Esc = stop a test early
+  Esc = stop anything that's playing (test, win preview, videos)
+AIRPLANE MODE: when there's no hockey to show, the screen shows live planes.
+  - Hockey takes over 1 hour before puck drop and stays until 20 minutes after the final horn.
+  - First time: tap the screen, open Settings > Home spot, and pick your house on the map.
+  - The hockey button in the tracker's Settings shows the hockey screen for 10 minutes. Tapping the screen brings the planes back.
+  - Plane data: adsb.fi (live) and adsbdb.com (facts). Map: EOxCloudless 2025 by EOX IT Services GmbH.
 MANUAL UPDATE (backup): open the address that U shows on a computer at home, Choose File, pick jumbotron.zip, Update.
 Back to the desktop: hold Ctrl and Shift, press W.
