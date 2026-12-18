@@ -1,7 +1,8 @@
 __pycache__/
+access.json
+check_replay.json
 media/
 repo_name.txt
 sounds/
 track.json
 tracker_cache/
-check_replay.json

@@ -564,6 +564,63 @@ button{font-size:20px;padding:14px 22px;border:0;border-radius:8px;background:#f
 async function post(u,id){show(id,'Working...');try{const j=await (await fetch(u,{method:'POST'})).json();show(id,(j.msg||'')+(j.url?'<br><br><a target=_blank href="'+j.url+'">'+j.url+'</a>':'')+(j.log?'<br><br><small>'+j.log.join('<br>')+'</small>':''))}catch(e){show(id,'Sent. If the Pi is restarting, this page stops answering for a minute.')}}
 async function get(u,id){show(id,'Checking...');try{const j=await (await fetch(u)).json();show(id,j.msg)}catch(e){show(id,'No answer.')}}</script></body></html>"""
 
+
+# ---------- one control page for phones and computers, behind an access code that only the owner sets ----------
+import hashlib, hmac, secrets, socket
+AUTH_FILE = os.path.join(HERE, 'access.json')
+def _auth():
+    try: return json.load(open(AUTH_FILE))
+    except Exception: return {}
+def _save_auth(a):
+    try:
+        with open(AUTH_FILE, 'w') as f: json.dump(a, f)
+        os.chmod(AUTH_FILE, 0o600)
+    except OSError: pass
+def _hash(code, salt): return hashlib.pbkdf2_hmac('sha256', code.encode(), bytes.fromhex(salt), 200000).hex()
+def nice_address():
+    try: host = socket.gethostname().split('.')[0]
+    except Exception: host = ''
+    return ('http://%s.local:8765' % host) if host else ''
+LOGIN_FAILS = {'n': 0, 'until': 0}
+
+HUB_LOGIN = """<!DOCTYPE html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><meta charset=utf-8><title>Jumbotron</title>
+<style>body{font-family:Arial,sans-serif;background:#021d47;color:#fff;margin:0;padding:30px;max-width:460px}h1{font-size:28px}
+input{font-size:24px;padding:12px;width:100%;box-sizing:border-box;border-radius:8px;border:0;margin:8px 0}button{font-size:22px;padding:14px 26px;border:0;border-radius:8px;background:#f47a2a;color:#fff;font-weight:bold;margin-top:8px}
+.m{color:#ffb4b4;margin-top:12px;font-size:18px}p{font-size:18px;line-height:1.5;color:#cfe0ff}</style></head><body>
+<h1>Jumbotron controls</h1>__BODY__</body></html>"""
+HUB_SETUP_BODY = """<p>First time here: make up an access code. Anyone who wants to use these controls will need it. At least 4 characters.</p>
+<form method=post action="/auth/set"><input type=password name=code placeholder="New access code" autocomplete=new-password><input type=password name=code2 placeholder="Type it again" autocomplete=new-password><button>Save code</button></form><div class=m>__MSG__</div>"""
+HUB_LOGIN_BODY = """<form method=post action="/auth/login"><input type=password name=code placeholder="Access code" autocomplete=current-password autofocus><button>Open</button></form><div class=m>__MSG__</div>
+<p style="font-size:15px;color:#8fa3c9">Forgot it? On the jumbotron, tap the screen once and tap <b>Reset control code</b>.</p>"""
+
+HUB_PAGE = """<!DOCTYPE html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><meta charset=utf-8><title>Jumbotron</title>
+<style>body{font-family:Arial,sans-serif;background:#021d47;color:#fff;margin:0;padding:22px;max-width:760px}h1{font-size:28px;margin:0 0 4px}
+.v{color:#b9c6e4;font-size:16px}.sec{background:rgba(255,255,255,.07);border-left:6px solid #f47a2a;border-radius:10px;padding:16px 18px;margin:16px 0}
+h2{font-size:21px;margin:0 0 10px}button,.btn{font-size:19px;padding:12px 18px;border:0;border-radius:8px;background:#f47a2a;color:#fff;font-weight:bold;margin:4px 8px 4px 0;cursor:pointer;display:inline-block;text-decoration:none}
+.b2{background:#0a5aa8}.o{font-size:17px;line-height:1.5;margin-top:10px;white-space:pre-wrap}input[type=text]{font-size:20px;padding:10px;border-radius:8px;border:0;width:220px;text-transform:uppercase}
+a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
+<h1>Jumbotron controls</h1><div class=v>Version <span id=ver>__V__</span> · Bookmark this page: <b>__ADDR__</b></div>
+<div class=sec><h2>On the screen</h2><button onclick="cmd('test')">▶ Test game</button><button class=b2 onclick="cmd('stop')">■ Stop</button><button onclick="cmd('win')">Win screen</button><button onclick="cmd('credits')">★ Credits</button>
+<button class=b2 onclick="cmd('night_on')">☾ Night mode on</button><button class=b2 onclick="cmd('night_off')">☀ Night mode off</button><div class=o id=c1></div></div>
+<div class=sec><h2>Update</h2><input type=file id=zip accept=".zip"> <button onclick="upd()">Update</button><div class=o id=u></div>
+<div class=s>Updates also install by themselves within an hour. This is for when you don't want to wait.</div></div>
+<div class=sec><h2>Goal video + 3D replay check</h2><button onclick="chk()">Run the check</button><button class=b2 onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div>
+<div class=sec><h2>Follow a flight</h2><input type=text id=fl placeholder="B6 123"> <button onclick="fol()">Follow</button><button class=b2 onclick="unf()">Stop following</button><div class=o id=f></div></div>
+<div class=sec><h2>The Pi</h2><button onclick="if(confirm('Restart the jumbotron now? The screen goes dark for about a minute.'))post('/admin/reboot','p')">Restart</button>
+<button class=b2 onclick="post('/admin/connect','p')">Set up remote access</button><button class=b2 onclick="get('/admin/status','p')">Remote access status</button><div class=o id=p></div></div>
+<p class=s><a href="/auth/logout">Sign out of this device</a></p>
+<script>
+const $=i=>document.getElementById(i),show=(i,t)=>{$(i).innerHTML=t};
+async function cmd(c){show('c1','Sent.');try{const r=await fetch('/cmd/'+c,{method:'POST'});show('c1',r.ok?'Done: the jumbotron does it within 3 seconds.':'Did not work.')}catch(e){show('c1','No answer.')}}
+async function upd(){const f=$('zip').files[0];if(!f){show('u','Pick the zip file first.');return}show('u','Uploading…');const fd=new FormData();fd.append('zip',f);
+ try{const r=await fetch('/update',{method:'POST',body:fd});show('u',r.ok?'Installed. The jumbotron reloads in about 15 seconds.':'That did not work: '+(await r.text()).replace(/<[^>]+>/g,' '));setTimeout(()=>fetch('/info').then(r=>r.json()).then(j=>$('ver').textContent=j.version).catch(()=>{}),15000)}catch(e){show('u','No answer from the jumbotron.')}}
+async function chk(){show('k','Checking… about 10 seconds');try{const j=await (await fetch('/check/run')).json();show('k',(j.steps||[]).map(s=>(s.ok?'✅ ':'❌ ')+s.txt).join('\\n')+(j.ppt?'\\n\\n<a href="/check/replay">Download the 3D replay data</a>':''))}catch(e){show('k','No answer.')}}
+async function fol(){const q=$('fl').value;try{const r=await fetch('/track/set',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'q='+encodeURIComponent(q)});const j=await r.json();show('f',r.ok?'Following '+j.q+'.':j.error)}catch(e){show('f','No answer.')}}
+async function unf(){await fetch('/track/clear',{method:'POST',headers:{'Accept':'application/json'}});show('f','Stopped.')}
+async function post(u,i){show(i,'Working…');try{const j=await (await fetch(u,{method:'POST'})).json();show(i,(j.msg||'')+(j.url?'\\n\\n<a target=_blank href="'+j.url+'">'+j.url+'</a>':'')+(j.log?'\\n'+j.log.join('\\n'):''))}catch(e){show(i,'Sent. If the Pi is restarting, this page stops answering for a minute.')}}
+async function get(u,i){show(i,'Checking…');try{const j=await (await fetch(u)).json();show(i,j.msg)}catch(e){show(i,'No answer.')}}
+</script></body></html>"""
+
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=HERE, **k)
     def log_message(self, *a): pass
@@ -574,9 +631,35 @@ class H(http.server.SimpleHTTPRequestHandler):
         self.end_headers(); self.wfile.write(body)
     def local_only(self):
         return self.client_address[0] in ('127.0.0.1', '::1')
+    def authed(self):
+        if self.local_only(): return True
+        a = _auth(); c = self.headers.get('Cookie') or ''
+        tok = ''
+        for part in c.split(';'):
+            k, _, v = part.strip().partition('=')
+            if k == 'jt': tok = v
+        return bool(tok) and any(hmac.compare_digest(tok, t) for t in a.get('tokens', []))
+    def hub_login(self, msg=''):
+        body = (HUB_LOGIN_BODY if _auth().get('hash') else HUB_SETUP_BODY).replace('__MSG__', msg)
+        return self.send_bytes(HUB_LOGIN.replace('__BODY__', body), 'text/html; charset=utf-8')
+    def redirect(self, to, cookie=None):
+        self.send_response(303); self.send_header('Location', to)
+        if cookie is not None: self.send_header('Set-Cookie', cookie)
+        self.send_header('Content-Length', '0'); self.end_headers()
     def do_GET(self):
         p = urllib.parse.urlparse(self.path)
         try:
+            if not self.local_only():
+                if p.path in ('/', '/admin', '/controls'):
+                    if not self.authed(): return self.hub_login()
+                    return self.send_bytes(HUB_PAGE.replace('__V__', version()).replace('__ADDR__', nice_address() or ('http://' + my_ip() + ':8765')), 'text/html; charset=utf-8')
+                if p.path == '/auth/logout':
+                    return self.redirect('/', 'jt=; Max-Age=0; Path=/')
+                if not self.authed():
+                    if p.path in ('/update', '/check', '/track'): return self.redirect('/')
+                    return self.send_bytes('Sign in first: open the control page.', 'text/plain', 401)
+            if p.path == '/auth/reset' and self.local_only():
+                _save_auth({}); return self.send_bytes(json.dumps({'ok': True}), 'application/json')
             if p.path == '/update':
                 return self.send_bytes(UPDATE_PAGE.replace('__V__', version()), 'text/html; charset=utf-8')
             if p.path == '/admin':
@@ -602,9 +685,9 @@ class H(http.server.SimpleHTTPRequestHandler):
                 saved = ''
                 try: saved = open(REPO_NAME_FILE).read().strip()
                 except Exception: pass
-                return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version(), 'github': saved or 'not found yet'}), 'application/json')
-            if not self.local_only():  # other computers may only use the update page
-                return self.send_bytes('Open /update to update the jumbotron.', 'text/plain', 403)
+                return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version(), 'github': saved or 'not found yet', 'address': nice_address() or ('http://' + my_ip() + ':8765')}), 'application/json')
+            if not self.local_only():  # the rest is only for the jumbotron screen itself
+                return self.send_bytes('Not available from other devices.', 'text/plain', 403)
             if p.path == '/cmd':
                 return self.send_bytes(json.dumps(CMD), 'application/json')
             if p.path == '/led':
@@ -648,6 +731,27 @@ class H(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if path in ('/auth/set', '/auth/login'):
+            n = int(self.headers.get('Content-Length') or 0); form = urllib.parse.parse_qs(self.rfile.read(min(n, 2000)).decode('utf-8', 'replace'))
+            code = form.get('code', [''])[0]; a = _auth()
+            if path == '/auth/set':
+                if a.get('hash'): return self.hub_login('A code is already set. Sign in with it.')
+                if len(code) < 4: return self.hub_login('Use at least 4 characters.')
+                if code != form.get('code2', [''])[0]: return self.hub_login('The two codes are different. Try again.')
+                salt = secrets.token_hex(16); a = {'salt': salt, 'hash': _hash(code, salt), 'tokens': []}
+            else:
+                if time.time() < LOGIN_FAILS['until']: return self.hub_login('Too many wrong tries. Wait a minute.')
+                if not a.get('hash') or not hmac.compare_digest(_hash(code, a['salt']), a['hash']):
+                    LOGIN_FAILS['n'] += 1
+                    if LOGIN_FAILS['n'] >= 5: LOGIN_FAILS['n'] = 0; LOGIN_FAILS['until'] = time.time() + 60
+                    return self.hub_login('Wrong code.')
+                LOGIN_FAILS['n'] = 0
+            tok = secrets.token_hex(24); a.setdefault('tokens', []).append(tok); a['tokens'] = a['tokens'][-20:]; _save_auth(a)
+            return self.redirect('/', 'jt=%s; Max-Age=31536000; Path=/; HttpOnly; SameSite=Strict' % tok)
+        if path == '/auth/reset' and self.local_only():
+            _save_auth({}); return self.send_bytes(json.dumps({'ok': True}), 'application/json')
+        if not self.authed():
+            return self.send_bytes('Sign in first: open the control page.', 'text/plain', 401)
         if path in ('/track/set', '/track/clear'):
             n = int(self.headers.get('Content-Length') or 0); form = urllib.parse.parse_qs(self.rfile.read(min(n, 2000)).decode('utf-8', 'replace'))
             q = form.get('q', [''])[0] or urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('q', [''])[0]
@@ -669,8 +773,10 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_bytes(json.dumps({'msg': 'The Pi did not allow the restart.', 'log': tried}), 'application/json')
         if path == '/admin/connect':
             return self.send_bytes(json.dumps(admin_connect()), 'application/json')
-        if path == '/cmd/check':
-            CMD['id'] += 1; CMD['cmd'] = 'check'
+        if path.startswith('/cmd/'):
+            c = path[5:]
+            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off'): return self.send_bytes('no', 'text/plain', 404)
+            CMD['id'] += 1; CMD['cmd'] = c
             return self.send_bytes('ok', 'text/plain')
         if path != '/update': return self.send_bytes('no', 'text/plain', 404)
         try:

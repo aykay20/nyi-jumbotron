@@ -840,7 +840,7 @@ async function findReplay(gameId,gl,info,tries){if(tries<=0||S.activeId!==gameId
  setTimeout(()=>findReplay(gameId,gl,info,tries-1),20000);}
 
 // ===== updates from the computer: reload when a new version is installed =====
-let MYVER=null;async function checkVersion(){if(DEMO)return;try{const r=await fetch('/info',{cache:'no-store'});const j=await r.json();if(MYVER==null)MYVER=j.version;else if(j.version!==MYVER)location.reload();S.ip=j.ip;}catch(e){}setTimeout(checkVersion,15000);}
+let MYVER=null;async function checkVersion(){if(DEMO)return;try{const r=await fetch('/info',{cache:'no-store'});const j=await r.json();if(MYVER==null)MYVER=j.version;else if(j.version!==MYVER)location.reload();S.ip=j.ip;S.addr=j.address;}catch(e){}setTimeout(checkVersion,15000);}
 checkVersion();
 
 
@@ -1372,6 +1372,7 @@ const MENU_ITEMS=()=>[['Standings',()=>showCard('m-stand',12,standingsCard,()=>l
  ...(S.pbp&&['live','int','final'].includes(S.mode)?[['Shot map',()=>showCard('m-shots',14,shotMapCard)]]:[]),
  ...(['next','final'].includes(S.mode)&&!TEST?[['✈ Planes',()=>{FT_OFF=0;}]]:[]),
  ['★ Credits',()=>showCredits()],
+ ['Reset control code',()=>{fetch('/auth/reset',{method:'POST'}).then(()=>showCard('m-reset',7,t=>waitCard(t,'CONTROL CODE RESET','MAKE A NEW ONE ON YOUR PHONE OR COMPUTER'))).catch(()=>{});}],
  [NIGHT?'☀ Night mode off':'☾ Night mode',()=>setNight(!NIGHT)],
  [TEST?'Stop test game':'Test game',()=>{TEST?stopTest():startTest();}]];
 function showCard(name,dur,fn,before){try{before&&before();}catch(e){}clearScenes();FT_OFF=Date.now()+Math.max(dur*1000+3000,60000);play(name,dur,fn);}
@@ -1397,7 +1398,10 @@ function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLA
  const allOk=steps.length&&steps.every(s=>s.ok);T(allOk?'ALL GOOD · PLAYING THE GOAL NEXT':'SOMETHING FAILED · SEND A PHOTO OF THIS SCREEN',512,560,'900 26px BS',allOk?ORANGE:'#ff8a8a','center',3);}
 
 // --- commands from the phone/computer page (check now) ---
-async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;if(j.cmd==='check')runCheck();}}catch(e){}setTimeout(pollCmd,3000);}
+async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;const c=j.cmd;
+  if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='stop'){closeCredits();if(TEST)stopTest();else clearScenes();}
+  else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();
+  else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);}}catch(e){}setTimeout(pollCmd,3000);}
 pollCmd();
 
 window.__jt={setInfo:(k,v)=>{INFO[k]=v;},standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),threeStarsCard:t=>threeStarsCard(t),shotMapCard:t=>shotMapCard(t),liveShootout:(G,t)=>liveShootout(G,t),checkCard:(t,r,st)=>checkCard(t,r,st),soFromPbp:p=>soFromPbp(p),openMenu:()=>openMenu(),shotList:()=>shotList()};
@@ -1431,7 +1435,7 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
    else if(DEMO)waitCard(mt,'JUMBOTRON v3.3','PRESS  ▶ START TEST  BELOW');
    else waitCard(mt,'KANNER KREATIONS','CONNECTING TO THE NHL');
    if(TEST){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T('TEST  ·  REPLAY',W-90,27,'900 15px BS',WHITE,'center',2);}
-   if(S.ip&&S.showIp&&now*1000-S.showIp<30000){x.fillStyle='rgba(0,0,0,.85)';x.fillRect(212,250,600,110);x.fillStyle=ORANGE;x.fillRect(212,250,8,110);T('UPDATE FROM YOUR COMPUTER:',232,290,'800 22px BS','rgba(255,255,255,.75)','left',3);T('VERSION '+(MYVER||''),792,290,'800 22px BS',ORANGE,'right',3);T('http://'+S.ip+':8765/update',232,336,'900 32px BS',WHITE,'left',1);}
+   if(S.ip&&S.showIp&&now*1000-S.showIp<30000){x.fillStyle='rgba(0,0,0,.85)';x.fillRect(212,250,600,110);x.fillStyle=ORANGE;x.fillRect(212,250,8,110);T('CONTROLS ON YOUR PHONE OR COMPUTER:',232,290,'800 20px BS','rgba(255,255,255,.75)','left',3);T('VERSION '+(MYVER||''),792,290,'800 20px BS',ORANGE,'right',3);{const ad=S.addr||('http://'+S.ip+':8765'),fs=Math.min(32,32*560/TW(ad,'900 32px BS',1));T(ad,232,336,`900 ${fs}px BS`,WHITE,'left',1);}}
    if(S.err>=3){x.fillStyle='rgba(0,0,0,.7)';x.fillRect(0,H-30,W,30);T('NO CONNECTION TO NHL — RETRYING',512,H-9,'800 16px BS','#ffd24a','center',3);}}
  }catch(e){console.log('draw problem',e&&e.message);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;}
  requestAnimationFrame(frame);}
