@@ -138,14 +138,16 @@ async function pump(){
 function trimInfo(){const k=Object.keys(INFO);if(k.length>1500)k.sort((a,b)=>INFO[a].t-INFO[b].t).slice(0,300).forEach(x=>delete INFO[x])}
 
 /* ---------- facts for one plane, in plain words ---------- */
-function airlineByIcao(c){return c&&AL_ICAO[c]||null}
+const REGIONAL={ENY:['AAL','American Eagle'],JIA:['AAL','American Eagle'],PDT:['AAL','American Eagle'],EDV:['DAL','Delta Connection'],GJS:['UAL','United Express'],JZA:['ACA','Air Canada Express']};
+function airlineByIcao(c){if(c&&REGIONAL[c])c=REGIONAL[c][0];return c&&AL_ICAO[c]||null}
 function facts(p){
   const ac=(p.test?p.info.aircraft:(INFO[p.hex]||{}).aircraft)||null;
   const ar=p.test?p.info.flightroute:(p.cs&&ROUTE[p.cs]||{}).flightroute||null;
   const pre=/^[A-Z]{3}\d/.test(p.cs)?p.cs.slice(0,3):'';
   const cat=airlineByIcao((ar&&ar.airline&&ar.airline.icao)||pre);
   const pvt=!ar&&!cat&&!p.mil&&(/^N\d/.test(p.cs)||!p.cs||p.cs===p.r.replace('-',''));
-  let al=(ar&&ar.airline&&ar.airline.name)||(cat&&cat.name)||(p.mil?'Military':pvt?'Private plane':(ac&&ac.registered_owner)||'Unknown airline');
+  const regC=(ar&&ar.airline&&ar.airline.icao&&REGIONAL[ar.airline.icao])?ar.airline.icao:(REGIONAL[pre]?pre:'');
+  let al=(regC&&REGIONAL[regC][1])||(ar&&ar.airline&&ar.airline.name)||(cat&&cat.name)||(p.mil?'Military':pvt?'Private plane':(ac&&ac.registered_owner)||'Unknown airline');
   const iata=(ar&&ar.airline&&ar.airline.iata)||(cat&&cat.iata)||'';
   let fn='';
   if(ar&&ar.callsign_iata&&iata&&ar.callsign_iata.startsWith(iata))fn=ar.callsign_iata.slice(iata.length);
@@ -158,22 +160,24 @@ function facts(p){
   const type=TYPES[(ac&&ac.icao_type)||p.t]||(ac&&ac.type?((ac.manufacturer&&!ac.type.toLowerCase().includes(ac.manufacturer.split(' ')[0].toLowerCase())?ac.manufacturer.split(' ')[0]+' ':'')+ac.type):'')||TYPES[p.t]||p.desc||p.t||'Unknown type';
   const icaoType=(ac&&ac.icao_type)||p.t||'';
   const P=pos(p),dist=miles(home(),P);
-  let prog=null,status='';
-  if(o&&d&&o.latitude!=null&&d.latitude!=null){const a=miles({lat:o.latitude,lon:o.longitude},P),b=miles(P,{lat:d.latitude,lon:d.longitude});prog=Math.round(100*a/Math.max(1,a+b))}
+  let prog=null,status='',tripTxt='';
+  if(o&&d&&o.latitude!=null&&d.latitude!=null){const a=miles({lat:o.latitude,lon:o.longitude},P),b=miles(P,{lat:d.latitude,lon:d.longitude});prog=Math.round(100*a/Math.max(1,a+b));const mph=p.gs*1.15078,hl=mph>100?b/mph:null;
+   const ht=hl==null||hl<1/60?'':' · about '+(hl>=1?Math.floor(hl)+' h '+String(Math.round(hl%1*60)).padStart(2,'0')+' min':Math.round(hl*60)+' min')+' to go';
+   tripTxt=prog+'% of the way · '+U.dist(a).replace(/\.\d /,' ')+' flown of '+U.dist(a+b).replace(/\.\d /,' ')+ht;}
   const dDest=d&&d.latitude!=null?miles(P,{lat:d.latitude,lon:d.longitude}):1e9,dOrig=o&&o.latitude!=null?miles(P,{lat:o.latitude,lon:o.longitude}):1e9;
   const city=x=>x&&(x.municipality||x.name)||'';
   if(p.emerg||/^7[567]00$/.test(p.sq))status=({'7700':'Emergency squawk 7700','7600':'Radio problem: squawk 7600','7500':'Hijack code 7500'})[p.sq]||'Emergency: '+p.emerg;
   else if(p.ground)status='On the ground'+(dOrig<5?' at '+ap(o):dDest<5?' at '+ap(d):'');
   else if(dDest<35&&p.vr<-250)status=(p.alt<3000?'On final into ':'Coming in to land at ')+ap(d);
   else if(dOrig<35&&p.vr>250)status='Just took off from '+ap(o);
-  else if(d)status=vtxt(p.vr)+' toward '+city(d);
-  else status=vtxt(p.vr)+', heading '+dir(p.trk).toLowerCase();
+  else if(d)status=(p.vr>250?'Climbing, on its way to ':p.vr<-250?'Heading down toward ':'Cruising, on its way to ')+city(d);
+  else status=(p.vr>250?'Climbing':p.vr<-250?'Heading down':'Cruising')+', flying '+dir(p.trk).toLowerCase();
   const heavy=HEAVY.test(icaoType)||p.cat==='A5';
   const rare=p.mil||p.interesting||RARE.test(icaoType);
   const color=(cat&&cat.branding&&cat.branding.primary_color)||(p.mil?'#2d3b2a':'#3c4656');
   return{p,hex:p.hex,al,code,fn,cs:p.cs||p.r||p.hex.toUpperCase(),cat,pvt,mil:p.mil,heavy,rare,o,d,from:ap(o),to:ap(d),fc:city(o),tc:city(d),
    type,icaoType,tail:(ac&&ac.registration)||p.r||'',photo:ac&&(ac.url_photo||ac.url_photo_thumbnail)||'',
-   alt:p.alt,gs:p.gs,hdg:p.trk,vr:p.vr,sq:p.sq,dist,pos:P,prog,status,ground:p.ground,color,emerg:status.startsWith('Emergency')||/^7[567]00$/.test(p.sq),
+   alt:p.alt,gs:p.gs,hdg:p.trk,vr:p.vr,sq:p.sq,dist,pos:P,prog,tripTxt,status,ground:p.ground,color,emerg:status.startsWith('Emergency')||/^7[567]00$/.test(p.sq),
    name:pvt?'Private plane':p.mil&&!fn?(al==='Military'?'Military ':al+' ')+(p.cs||''):al+(fn?' '+fn:'')};
 }
 
@@ -208,7 +212,7 @@ function drawnPlane(f,w,h){return `<svg width="${w}" height="${h}" viewBox="0 0 
  <path d="M40 66 L270 66" stroke="${esc(f.color)}" stroke-width="3"/></g></svg>`}
 function photoHTML(f,w,h,cap){
   const credit=f.photo?`Photo: airport-data.com${f.tail?' · '+esc(f.tail):''}`:'No photo of this plane yet';
-  const img=f.photo?`<img src="/air/photo?u=${encodeURIComponent(f.photo)}" width="${w}" height="${h}" alt="Photo of ${esc(f.tail||'the plane')}" data-fb="${esc(encodeURIComponent(drawnPlane(f,w,h)))}">`:drawnPlane(f,w,h);
+  const img=f.photo?`<img src="/air/photo?u=${encodeURIComponent(f.photo)}&t=${encodeURIComponent(f.tail||f.hex)}" width="${w}" height="${h}" alt="Photo of ${esc(f.tail||'the plane')}" data-fb="${esc(encodeURIComponent(drawnPlane(f,w,h)))}">`:drawnPlane(f,w,h);
   return `<div class="photo" style="width:${w}px;flex:none">${img}${cap?`<div style="font-size:12px;color:#b9c6e4;margin-top:5px;line-height:1.3">${credit}</div>`:''}</div>`;
 }
 document.addEventListener('error',e=>{const t=e.target;if(t&&t.tagName==='IMG'&&t.dataset.fb){const fb=decodeURIComponent(t.dataset.fb);const box=t.closest('.logo,.photo');if(box&&box.classList.contains('logo'))box.outerHTML=fb;else t.outerHTML=fb}},true);
@@ -236,7 +240,7 @@ broadcast:(f,L)=>`<div class="card" style="background:#071634;color:#fff;padding
  </div>
  <div style="position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:24px;margin-top:26px">
   ${routeL(f)}
-  <div>${f.prog!=null?`<div style="position:relative;height:6px;background:#1d3a75;border-radius:3px"><div style="width:${f.prog}%;height:6px;background:#f47a2a;border-radius:3px"></div><div style="position:absolute;top:-14px;left:calc(${f.prog}% - 17px)">${arrowSvg(90,'#fff')}</div></div>`:''}<div style="text-align:center;font-size:16px;color:${f.emerg?'#ff6b6b':'#b9c6e4'};margin-top:14px;font-weight:600">${esc(f.status)}</div></div>
+  <div>${f.prog!=null?`<div style="position:relative;height:6px;background:#1d3a75;border-radius:3px"><div style="width:${f.prog}%;height:6px;background:#f47a2a;border-radius:3px"></div><div style="position:absolute;top:-14px;left:calc(${f.prog}% - 17px)">${arrowSvg(90,'#fff')}</div></div><div style="text-align:center;font-size:17px;color:#fff;margin-top:12px;font-weight:700">${esc(f.tripTxt)}</div>`:''}<div style="text-align:center;font-size:16px;color:${f.emerg?'#ff6b6b':'#b9c6e4'};margin-top:${f.prog!=null?6:14}px;font-weight:600">${esc(f.status)}</div></div>
   ${routeR(f)}
  </div>
  <div style="position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:28px;font-family:'Barlow Condensed'">${stats4(f).map(([k,v])=>`<div style="background:rgba(255,255,255,.07);border-top:4px solid #f47a2a;padding:8px 14px"><div style="font-size:15px;letter-spacing:2px;color:#b9c6e4;font-weight:600">${k}</div><div style="font-size:${v.length>12?30:40}px;font-weight:800;line-height:1.1;white-space:nowrap">${esc(v.toUpperCase())}</div></div>`).join('')}</div>
@@ -385,7 +389,7 @@ function panel(f){
    <div style="display:flex;gap:12px;align-items:center;padding-right:48px">${r?'':logoHTML(f,56)}<div style="min-width:0"><div style="font-size:12px;letter-spacing:2px;font-weight:700;color:${f.emerg?'#ff5a5a':r?'#2a9a60':'#f47a2a'}">${esc(f.status.toUpperCase())}</div><div style="font-family:${r?"'JetBrains Mono'":"'Barlow Condensed'"};font-weight:800;font-size:${r?21:28}px;line-height:1.05;text-transform:uppercase">${esc(f.name)}</div></div></div>
    ${r?'':photoHTML(f,316,124,false)}
    <div><div style="font-family:${r?"'JetBrains Mono'":"'Barlow Condensed'"};font-weight:800;font-size:${r?32:42}px;line-height:1">${f.from?esc(f.from)+' → '+esc(f.to):'Route not listed'}</div><div style="font-size:14px;opacity:.8">${f.fc?esc(f.fc)+' to '+esc(f.tc)+' · ':''}${esc(f.type)}</div></div>
-   ${f.prog!=null?`<div><div style="height:6px;background:${r?'#11402a':'#1d3a75'};border-radius:3px"><div style="width:${f.prog}%;height:6px;background:${r?'#3dff8a':'#f47a2a'};border-radius:3px"></div></div><div style="font-size:12px;opacity:.7;margin-top:3px">${f.prog}% of the trip done</div></div>`:''}
+   ${f.prog!=null?`<div><div style="height:6px;background:${r?'#11402a':'#1d3a75'};border-radius:3px"><div style="width:${f.prog}%;height:6px;background:${r?'#3dff8a':'#f47a2a'};border-radius:3px"></div></div><div style="font-size:12px;opacity:.7;margin-top:3px">${esc(f.tripTxt)}</div></div>`:''}
    <div class="stat">${[['HEIGHT',f.ground?'On the ground':U.alt(f.alt)],['SPEED',U.spd(f.gs)],['FROM HOUSE',U.dist(f.dist)],['HEADING',dir(f.hdg)+' '+String(Math.round(f.hdg)).padStart(3,'0')+'°'],[vtxt(f.vr).toUpperCase(),U.vr(f.vr)],['CALLSIGN',f.cs||'none'],['SQUAWK',f.sq||'none'],['TAIL / HEX',(f.tail||'?')+' · '+f.hex.toUpperCase()]].map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join('')}</div>
    ${r?'':`<div style="font-size:11px;opacity:.6;margin-top:auto">${f.photo?'Photo: airport-data.com · ':''}Facts: adsbdb.com · live: adsb.fi</div>`}
   </div>`;
@@ -575,7 +579,6 @@ function checkAlerts(){
     if(p.test||p.ground)continue;const f=facts(p);if(f.dist>S.radius)continue;
     const kind=alertKind(f);
     if(kind&&!ALERTED[p.hex]){ALERTED[p.hex]=d;save('ft.alerted',ALERTED);want(p,true);alertQ.push([p.hex,kind])}
-    else if(S.alLook&&f.dist<1&&p.alt<6000&&!ALERTED['look'+p.hex]){ALERTED['look'+p.hex]=d;save('ft.alerted',ALERTED);toast('LOOK UP! '+f.name.toUpperCase()+' IS RIGHT ABOVE')}
   }
   if(!alertOn&&!showSet&&!picking&&alertQ.length&&nowMs()-lastTouch>45000){ /* never interrupt someone who is using the screen */const [hex,kind]=alertQ.shift();const p=PL.get(hex);if(p)showAlert(p,kind)}
 }
@@ -640,7 +643,7 @@ function setBody(){
   case 'radar':return row('Sweep speed',ch('sweep',2.4,'Fast 2.4 s')+ch('sweep',4.8,'Airport radar 4.8 s')+ch('sweep',12,'Long-range 12 s'),'Airport approach radars turn about once every 4 to 5 seconds. Long-range radars are slower.')
    +row('Afterglow',ch('glow','normal','Normal')+ch('glow','long','Long, old-school phosphor'));
   case 'alerts':return row('Alert me for',tg('alRare','Rare and military planes')+tg('alEmerg','Emergency squawks (7500, 7600, 7700)'))
-   +row('',tg('alLook','"Look up!" when a plane passes within 1 mile')+tg('chime','Chime (never at night)'))
+   +row('',tg('chime','Chime (never at night)'))
    +row('LED color',ch('led','red','Red ★')+ch('led','gold','Gold')+ch('led','blue','Blue')+ch('led','rainbow','Rainbow'))
    +row('Try it',`<button data-act="test" style="background:#e0201b;border-color:#e0201b">Show a test alert</button>`,'Each plane alerts once a day. 7700 means general emergency, 7600 radio failure, 7500 hijack.');
   case 'home':return row('Home spot',HOME?`<span style="font-size:16px;font-weight:600;color:#5be37d">✓ Saved on this screen. It's the orange HOME dot.</span>`:`<span style="font-size:16px;font-weight:600;color:#ffd08a">Not set yet, so everything is centered on JFK.</span>`)

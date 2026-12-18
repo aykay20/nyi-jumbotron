@@ -124,10 +124,21 @@ def air_info(q):
     with LOCK: CACHE[key] = (time.time(), body, 'application/json')
     return body
 
+PHOTO_TAILS = {}  # picture fingerprint -> the planes it was sent for
 def air_photo(q):
     u = q.get('u', [''])[0]; h = (urllib.parse.urlparse(u).hostname or '').lower()
     if urllib.parse.urlparse(u).scheme not in ('http', 'https') or not any(h == d or h.endswith('.' + d) for d in PHOTO_HOSTS): raise PermissionError
-    return fetch(u, 86400)
+    body, ct = fetch(u, 86400)
+    if not ct.lower().startswith('image/') or len(body) < 2000: raise ValueError('not a photo')
+    # the same picture for two different planes is a stand-in picture, not a photo of this plane: show the drawn plane instead
+    tail = (q.get('t', [''])[0] or u).upper()[:40]
+    import hashlib
+    key = hashlib.sha1(body).hexdigest()
+    with LOCK:
+        seen = PHOTO_TAILS.setdefault(key, set()); seen.add(tail)
+        if len(PHOTO_TAILS) > 3000: PHOTO_TAILS.clear()
+        if len(seen) > 1: raise ValueError('same picture for different planes')
+    return body, ct
 
 def air_logo(q):
     slug = q.get('slug', [''])[0]; kind = q.get('v', ['logo'])[0]
