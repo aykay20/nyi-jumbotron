@@ -1246,9 +1246,12 @@ function resetState(){clearScenes();Object.assign(S,{mode:'boot',game:null,sched
 function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);loadInfo(true);}
 function silence(){try{if(window.stopFx)stopFx();}catch(e){}try{if(typeof AC!=='undefined'&&AC)AC.suspend();}catch(e){}}
 function stopTest(){TEST=null;resetState();S.gen++;if(DEMO){silence();return;}setTimeout(()=>poll(S.gen),50);}
-window.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey)return;if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
+function onKey(e){if(e.ctrlKey||e.altKey)return;if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
  if(e.key=='Escape'&&!TEST)clearScenes();if(e.key=='u'||e.key=='U')S.showIp=performance.now();if(e.key=='w'||e.key=='W'){try{ac();}catch(er){}S.preview=performance.now();playWinVideo();}
- if(e.key=='t'||e.key=='T')startTest();if(e.key=='Escape'&&TEST)stopTest();});
+ if(e.key=='t'||e.key=='T')startTest();if(e.key=='Escape'&&TEST)stopTest();}
+window.addEventListener('keydown',onKey);
+// keys and triple taps made while the plane screen is showing are passed up from the tracker
+window.addEventListener('message',e=>{if(!FT||e.source!==FT.contentWindow||typeof e.data!=='string')return;if(e.data.startsWith('ft:key:'))onKey({key:e.data.slice(7)});if(e.data==='ft:tap3'){TEST?stopTest():startTest();}});
 let taps=[];window.addEventListener('pointerdown',()=>{const n=performance.now();taps=taps.filter(t=>n-t<1200);taps.push(n);if(taps.length>=3){taps=[];TEST?stopTest():startTest();}});
 
 // ---- the frame loop ----

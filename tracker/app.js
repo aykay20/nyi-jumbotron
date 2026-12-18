@@ -739,3 +739,7 @@ async function start(){
 window.__ft={go(m,skin){scr.querySelectorAll('.alertov').forEach(x=>x.remove());alertOn=false;clearTimeout(alertTimer);lastTouch=nowMs();forceBroadcast=false;pinned=null;alertBack=null;showSet=false;picking=false;sel=null;S.mode=m;if(skin){S.skin=skin;if(MAP)clearMarkers()}saveCfg();render();if(m==='map')fitHome();poll()},S,PL,ingest,facts,render,afterData,testAlert,setHome,activeRunways,get MAP(){return MAP},get view(){return view}};
 start();
 })();
+
+/* inside the jumbotron: pass the hockey keys and a quick triple tap up to the hockey screen */
+if(window.parent!==window){document.addEventListener('keydown',e=>{if(!e.ctrlKey&&!e.altKey&&/^(t|T|w|W|r|R|u|U|Escape)$/.test(e.key))parent.postMessage('ft:key:'+e.key,'*')});
+ let ftTaps=[];document.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,a,input,select,label,.set,.leaflet-container'))return;const n=performance.now();ftTaps=ftTaps.filter(t=>n-t<1200);ftTaps.push(n);if(ftTaps.length>=3){ftTaps=[];parent.postMessage('ft:tap3','*')}});}
