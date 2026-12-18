@@ -131,7 +131,7 @@ async function pump(){
   const hex=queue.shift();queued.delete(hex);const p=PL.get(hex);
   try{
     if(p){const r=await fetch(`/air/info?hex=${hex}&cs=${encodeURIComponent(p.cs||'')}`);
-      if(r.ok){const j=await r.json();INFO[hex]={t:nowMs(),aircraft:j.aircraft||null};if(p.cs)ROUTE[p.cs]={t:nowMs(),flightroute:j.flightroute||null};trimInfo();save('ft.info',INFO);afterInfo(p)}}
+      if(r.ok){const j=await r.json();INFO[hex]={t:nowMs(),aircraft:j.aircraft||null,ps:j.ps||null};if(p.cs)ROUTE[p.cs]={t:nowMs(),flightroute:j.flightroute||null};trimInfo();save('ft.info',INFO);afterInfo(p)}}
   }catch(e){}
   setTimeout(()=>{busy=false;pump()},1100);
 }
@@ -176,7 +176,7 @@ function facts(p){
   const rare=p.mil||p.interesting||RARE.test(icaoType);
   const color=(cat&&cat.branding&&cat.branding.primary_color)||(p.mil?'#2d3b2a':'#3c4656');
   return{p,hex:p.hex,al,code,fn,cs:p.cs||p.r||p.hex.toUpperCase(),cat,pvt,mil:p.mil,heavy,rare,o,d,from:ap(o),to:ap(d),fc:city(o),tc:city(d),
-   type,icaoType,tail:(ac&&ac.registration)||p.r||'',photo:ac&&(ac.url_photo||ac.url_photo_thumbnail)||'',
+   type,icaoType,tail:(ac&&ac.registration)||p.r||'',photo:ac&&(ac.url_photo||ac.url_photo_thumbnail)||'',ps:(()=>{const I=INFO[p.hex];return I&&I.ps&&nowMs()-I.t<24*3600e3?I.ps:null})(),
    alt:p.alt,gs:p.gs,hdg:p.trk,vr:p.vr,sq:p.sq,dist,pos:P,prog,tripTxt,status,ground:p.ground,color,emerg:status.startsWith('Emergency')||/^7[567]00$/.test(p.sq),
    name:pvt?'Private plane':p.mil&&!fn?(al==='Military'?'Military ':al+' ')+(p.cs||''):al+(fn?' '+fn:'')};
 }
@@ -211,6 +211,8 @@ function drawnPlane(f,w,h){return `<svg width="${w}" height="${h}" viewBox="0 0 
  <path d="M30 50 L8 6 L34 6 L66 48 Z" fill="${esc(f.color)}"/><path d="M120 66 L150 100 L176 100 L162 66Z" fill="#d9dee5"/><rect x="134" y="78" width="40" height="16" rx="8" fill="#9aa5b4"/>
  <path d="M40 66 L270 66" stroke="${esc(f.color)}" stroke-width="3"/></g></svg>`}
 function photoHTML(f,w,h,cap){
+  if(f.ps){const by=f.ps.by?esc(f.ps.by):'unknown';  // Planespotters: photographer named next to the photo, photo is a plain link to its page
+   return `<div class="photo" style="width:${w}px;flex:none"><a href="${esc(f.ps.link)}" class="pslink"><img src="${esc(f.ps.src)}" width="${w}" height="${h}" style="object-fit:cover" alt="Photo of ${esc(f.tail||'the plane')} by ${by}" data-fb="${esc(encodeURIComponent(drawnPlane(f,w,h)))}"></a>${cap?`<div style="font-size:12px;color:#b9c6e4;margin-top:5px;line-height:1.3">Photo: ${by} · Planespotters.net</div>`:''}</div>`;}
   const credit=f.photo?`Photo: airport-data.com${f.tail?' · '+esc(f.tail):''}`:'No photo of this plane yet';
   const img=f.photo?`<img src="/air/photo?u=${encodeURIComponent(f.photo)}&t=${encodeURIComponent(f.tail||f.hex)}" width="${w}" height="${h}" alt="Photo of ${esc(f.tail||'the plane')}" data-fb="${esc(encodeURIComponent(drawnPlane(f,w,h)))}">`:drawnPlane(f,w,h);
   return `<div class="photo" style="width:${w}px;flex:none">${img}${cap?`<div style="font-size:12px;color:#b9c6e4;margin-top:5px;line-height:1.3">${credit}</div>`:''}</div>`;
@@ -743,3 +745,5 @@ start();
 /* inside the jumbotron: pass the hockey keys and a quick triple tap up to the hockey screen */
 if(window.parent!==window){document.addEventListener('keydown',e=>{if(!e.ctrlKey&&!e.altKey&&/^(t|T|w|W|r|R|u|U|Escape)$/.test(e.key))parent.postMessage('ft:key:'+e.key,'*')});
  let ftTaps=[];document.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,a,input,select,label,.set,.leaflet-container'))return;const n=performance.now();ftTaps=ftTaps.filter(t=>n-t<1200);ftTaps.push(n);if(ftTaps.length>=3){ftTaps=[];parent.postMessage('ft:tap3','*')}});}
+/* tapping a Planespotters photo opens its page; inside the jumbotron the page opens over the screen with a BACK button */
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a.pslink');if(!a||window.parent===window)return;e.preventDefault();parent.postMessage('ft:open:'+a.href,'*')},true);

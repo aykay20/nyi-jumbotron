@@ -1246,12 +1246,17 @@ function resetState(){clearScenes();Object.assign(S,{mode:'boot',game:null,sched
 function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);loadInfo(true);}
 function silence(){try{if(window.stopFx)stopFx();}catch(e){}try{if(typeof AC!=='undefined'&&AC)AC.suspend();}catch(e){}}
 function stopTest(){TEST=null;resetState();S.gen++;if(DEMO){silence();return;}setTimeout(()=>poll(S.gen),50);}
-function onKey(e){if(e.ctrlKey||e.altKey)return;if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
+function onKey(e){if(e.ctrlKey||e.altKey)return;if(e.key=='Escape'&&PAGE){closePage();return;}if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
  if(e.key=='Escape'&&!TEST)clearScenes();if(e.key=='u'||e.key=='U')S.showIp=performance.now();if(e.key=='w'||e.key=='W'){try{ac();}catch(er){}S.preview=performance.now();playWinVideo();}
  if(e.key=='t'||e.key=='T')startTest();if(e.key=='Escape'&&TEST)stopTest();}
 window.addEventListener('keydown',onKey);
 // keys and triple taps made while the plane screen is showing are passed up from the tracker
-window.addEventListener('message',e=>{if(!FT||e.source!==FT.contentWindow||typeof e.data!=='string')return;if(e.data.startsWith('ft:key:'))onKey({key:e.data.slice(7)});if(e.data==='ft:tap3'){TEST?stopTest():startTest();}});
+window.addEventListener('message',e=>{if(!FT||e.source!==FT.contentWindow||typeof e.data!=='string')return;if(e.data.startsWith('ft:key:'))onKey({key:e.data.slice(7)});if(e.data==='ft:tap3'){TEST?stopTest():startTest();}if(e.data.startsWith('ft:open:'))openPage(e.data.slice(8));});
+let PAGE=null;function closePage(){if(PAGE){PAGE.remove();PAGE=null;}}
+function openPage(u){if(!/^https:\/\/www\.planespotters\.net\//.test(u))return;closePage();PAGE=document.createElement('div');PAGE.style.cssText='position:fixed;inset:0;z-index:20;background:#fff';
+ const f=document.createElement('iframe');f.src=u;f.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0';PAGE.appendChild(f);
+ const b=document.createElement('button');b.textContent='\u2190 BACK';b.style.cssText='position:absolute;right:16px;bottom:16px;z-index:2;font:800 26px sans-serif;padding:14px 26px;border:0;border-radius:10px;background:#f47a2a;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.4)';b.onclick=closePage;PAGE.appendChild(b);
+ document.body.appendChild(PAGE);const me=PAGE;setTimeout(()=>{if(PAGE===me)closePage();},120000);}
 let taps=[];window.addEventListener('pointerdown',()=>{const n=performance.now();taps=taps.filter(t=>n-t<1200);taps.push(n);if(taps.length>=3){taps=[];TEST?stopTest():startTest();}});
 
 // ---- the frame loop ----

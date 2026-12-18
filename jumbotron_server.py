@@ -63,10 +63,13 @@ ADSBDB = os.environ.get('JUMBO_ADSBDB', 'https://api.adsbdb.com/v0/')
 LOGO_CDN = os.environ.get('JUMBO_LOGOS', 'https://cdn.jsdelivr.net/npm/soaring-symbols@0.6.5/dist/airlines/')
 PHOTO_HOSTS = tuple(os.environ.get('JUMBO_PHOTO_HOSTS', 'airport-data.com').split(','))
 LOGO_DIR = os.path.join(HERE, 'tracker_cache', 'logos')
-AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0}
+AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0}
+# Plane photos: Planespotters.net public photo API (photographer named on screen, photo links to its page, picture loaded straight from Planespotters by the screen)
+PLANESPOTTERS = os.environ.get('JUMBO_PS', 'https://api.planespotters.net/pub/photos/hex/')
+PS_AGENT = 'KannerKreationsJumbotron/4 (home flight display; +https://github.com/OWNER/jumbotron)'
 AIR_LOCK = threading.Lock()
 
-def _air_get(url, kind, gap):
+def _air_get(url, kind, gap, agent=None):
     """One request to adsb.fi or adsbdb, spaced at least `gap` seconds apart per service."""
     with AIR_LOCK:
         now = time.time()
@@ -74,7 +77,7 @@ def _air_get(url, kind, gap):
         wait = max(0.0, AIR[kind + '_next'] - now)
         AIR[kind + '_next'] = now + wait + gap
     if wait: time.sleep(wait)
-    req = urllib.request.Request(url, headers={'User-Agent': 'KannerKreationsJumbotron/4 (home flight tracker)'})
+    req = urllib.request.Request(url, headers={'User-Agent': agent or 'KannerKreationsJumbotron/4 (home flight tracker)'})
     try:
         with urllib.request.urlopen(req, timeout=12) as r: return r.status, r.read()
     except urllib.error.HTTPError as e:
@@ -120,6 +123,17 @@ def air_info(q):
         if c2 == 200:
             r = json.loads(b2).get('response') or {}
             if isinstance(r, dict): out['flightroute'] = r.get('flightroute')
+    out['ps'] = None
+    try:
+        c3, b3 = _air_get(PLANESPOTTERS + hexid.upper(), 'ps', 1.0, PS_AGENT)
+        if c3 == 200:
+            ph = (json.loads(b3).get('photos') or [None])[0]
+            if ph:
+                th = ph.get('thumbnail_large') or ph.get('thumbnail') or {}
+                if th.get('src') and ph.get('link'):
+                    out['ps'] = {'src': th['src'], 'w': (th.get('size') or {}).get('width'), 'h': (th.get('size') or {}).get('height'), 'link': ph['link'], 'by': ph.get('photographer') or ''}
+    except Exception:
+        pass
     body = json.dumps(out).encode()
     with LOCK: CACHE[key] = (time.time(), body, 'application/json')
     return body
