@@ -1252,7 +1252,7 @@ function onKey(e){if(e.ctrlKey||e.altKey)return;if(e.key=='Escape'&&PAGE){closeP
  if(e.key=='t'||e.key=='T')startTest();if(e.key=='Escape'&&TEST)stopTest();}
 window.addEventListener('keydown',onKey);
 // keys and triple taps made while the plane screen is showing are passed up from the tracker
-window.addEventListener('message',e=>{if(!FT||e.source!==FT.contentWindow||typeof e.data!=='string')return;if(e.data.startsWith('ft:key:'))onKey({key:e.data.slice(7)});if(e.data==='ft:tap3'){TEST?stopTest():startTest();}if(e.data.startsWith('ft:open:'))openPage(e.data.slice(8));});
+window.addEventListener('message',e=>{if(!FT||e.source!==FT.contentWindow||typeof e.data!=='string')return;if(e.data.startsWith('ft:key:'))onKey({key:e.data.slice(7)});if(e.data==='ft:tap3'){TEST?stopTest():startTest();}if(e.data.startsWith('ft:open:'))openPage(e.data.slice(8));if(e.data==='ft:night:on')setNight(true);if(e.data==='ft:night:off')setNight(false);});
 let PAGE=null;function closePage(){if(PAGE){PAGE.remove();PAGE=null;}}
 function openPage(u){if(!/^https:\/\/www\.planespotters\.net\//.test(u))return;closePage();PAGE=document.createElement('div');PAGE.style.cssText='position:fixed;inset:0;z-index:20;background:#fff';
  const f=document.createElement('iframe');f.src=u;f.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0';PAGE.appendChild(f);
@@ -1344,6 +1344,12 @@ function liveShootout(G,ct){const A=G.away.ab,Hm=G.home.ab;halves({away:{ab:A},h
  {const r=k(ct,.15,.3,ob);x.save();x.translate(752,y0+82);x.scale(r,r);x.fillStyle=cur.ok?(cur.team===TEAM?ORANGE:((THEME[cur.team]&&THEME[cur.team].c)||'#d0a000')):'#c62828';x.fillRect(-90,-36,180,72);T(cur.why,0,14,'900 38px BS',WHITE,'center',3);x.restore();}
  x.restore();}
 
+// --- night mode: dims everything until it's turned off ---
+let NIGHT=false;try{NIGHT=localStorage.getItem('jt.night')==='1';}catch(e){}
+let NIGHTEL=null;function applyNight(){if(!NIGHTEL){NIGHTEL=document.createElement('div');NIGHTEL.style.cssText='position:fixed;inset:0;background:#000;pointer-events:none;z-index:14;transition:opacity 1.5s';document.body.appendChild(NIGHTEL);}
+ NIGHTEL.style.opacity=NIGHT?'.55':'0';try{if(FT&&FT.contentWindow)FT.contentWindow.postMessage({ftNight:NIGHT},'*');}catch(e){}}
+function setNight(on){NIGHT=on;try{localStorage.setItem('jt.night',on?'1':'0');localStorage.setItem('ft.night',JSON.stringify(on));}catch(e){}applyNight();}
+setTimeout(applyNight,500);
 // --- touch menu: tap the screen once ---
 let MENU=null,menuT=0;
 const MENU_ITEMS=()=>[['Standings',()=>showCard('m-stand',12,standingsCard,()=>loadInfo(true))],['Scores',()=>showCard('m-scores',12,scoresCard,()=>loadInfo(true))],
@@ -1351,6 +1357,7 @@ const MENU_ITEMS=()=>[['Standings',()=>showCard('m-stand',12,standingsCard,()=>l
  ['Last game\'s goals',()=>{const id=lastGameId();if(id)recap(id);}],['Three stars',()=>{ensureStars();showCard('m-stars',16,threeStarsCard);}],
  ...(S.pbp&&['live','int','final'].includes(S.mode)?[['Shot map',()=>showCard('m-shots',14,shotMapCard)]]:[]),
  ...(['next','final'].includes(S.mode)&&!TEST?[['✈ Planes',()=>{FT_OFF=0;}]]:[]),
+ [NIGHT?'☀ Night mode off':'☾ Night mode',()=>setNight(!NIGHT)],
  [TEST?'Stop test game':'Test game',()=>{TEST?stopTest():startTest();}]];
 function showCard(name,dur,fn,before){try{before&&before();}catch(e){}clearScenes();FT_OFF=Date.now()+Math.max(dur*1000+3000,60000);play(name,dur,fn);}
 function closeMenu(){if(MENU){MENU.remove();MENU=null;}}

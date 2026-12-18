@@ -298,7 +298,7 @@ function renderTable(){
   view.innerHTML=CARD[forceBroadcast?'broadcast':S.style](f,L)+btns(`<button class="sbtn" data-act="map">${arrowSvg(45,'#fff',18)} Map</button>`)+homeNote();
 }
 const homeNote=()=>HOME?'':`<div style="position:absolute;left:36px;bottom:30px;font-size:12px;color:#ffd08a;z-index:6">House not set yet: centered on JFK (Settings, Home spot)</div>`;
-function tick(){clearTimeout(timer);if(S.mode!=='table'||showSet||alertOn||(FOL&&FOL.on))return;timer=setTimeout(()=>{const L=cyc();idx=L.length?(idx+1)%L.length:0;if(idx===0)pinned=null;render()},S.dur)}
+function tick(){clearTimeout(timer);if(S.mode!=='table'||showSet||alertOn||(FOL&&FOL.on))return;timer=setTimeout(()=>{timer=null;const L=cyc();if(L.length<=1){idx=0;render(true);return;}idx=(idx+1)%L.length;if(idx===0)pinned=null;render()},S.dur)}
 
 /* ---------- the map (broadcast and radar looks) ---------- */
 let MAP=null,tiles=null,MK=new Map(),homeMk=null,rings=null,rwyLayer=null,aptLayer=null,trailLayer=null,sel=null,picking=false;
@@ -651,7 +651,7 @@ function setBody(){
   case 'display':return row('Units',ch('units','everyday','Everyday (ft, mph, mi)')+ch('units','pilot','Pilot (ft, knots, nm)')+ch('units','metric','Metric (m, km/h, km)'))
    +row('Airport codes',ch('icao',false,'3-letter (JFK)')+ch('icao',true,'4-letter ICAO (KJFK)'),'ICAO codes are what pilots and controllers use.')
    +row('Clock',ch('clock24',false,'12-hour')+ch('clock24',true,'24-hour'))
-   +row('Night',tg('dim','Dim screen 11 PM to 7 AM'));
+   +row('Night mode',`<button data-act="night" aria-pressed="${NIGHT}">${NIGHT?'✓ On: screen dimmed':'Off'}</button>`,'Dims the whole screen until you turn it off. Also in the hockey screen\'s menu (tap once).');
   case 'layers':return row('On the map',tg('rings','Range rings')+tg('rwy','JFK runway lines')+tg('trails','Flight trails')+tg('airports','Airport codes'))
    +row('',tg('tags','Plane labels')+tg('vec','Speed vectors (1 min ahead)')+tg('altcol','Color by height')+tg('blocks','ATC data tags'),'Speed vectors show where each plane will be in one minute. ATC data tags add height in hundreds of feet, speed in knots, climb arrow and squawk code.')
    +row('Range',ch('radius',5,'5 mi')+ch('radius',10,'10 mi')+ch('radius',15,'15 mi')+ch('radius',25,'25 mi'),'How far from the house counts as near: for the cards, stats, alerts and the rings.');
@@ -724,6 +724,7 @@ function wire(){
     else if(a==='home'){fitHome()}
     else if(a==='test'){showSet=false;testAlert();return}
     else if(a==='hockey'){showSet=false;parent.postMessage('ft:hockey','*')}
+    else if(a==='night'){NIGHT=!NIGHT;save('ft.night',NIGHT);if(KIOSK)parent.postMessage(NIGHT?'ft:night:on':'ft:night:off','*');dimNow()}
     else if(a==='follow'){folSet(folTyped);return}
     else if(a==='unfollow'){folClear();return}
     else if(a==='pick'){showSet=false;picking=true;render();if(HOME)MAP.setView([HOME.lat,HOME.lon],13,{animate:false});else fitHome();return}
@@ -744,7 +745,9 @@ function wire(){
   view.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const k=b.dataset.s,v=b.dataset.v;S[k]=typeof DEF[k]==='number'?+v:typeof DEF[k]==='boolean'?v==='true':v;idx=0;saveCfg();if(MAP){buildStatic();clearMarkers()}render()});
   view.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S[b.dataset.t]=!S[b.dataset.t];idx=0;saveCfg();if(MAP){buildStatic();clearMarkers()}render()});
 }
-function dimNow(){$('dim').style.opacity=S.dim&&isNight()?'.55':'0'}
+let NIGHT=load('ft.night',false);
+window.addEventListener('message',e=>{if(e.data&&e.data.ftNight!==undefined){NIGHT=!!e.data.ftNight;if(showSet)render()}});
+function dimNow(){$('dim').style.opacity=!KIOSK&&NIGHT?'.55':'0'}
 function afterData(){
   countStats();if(FOL&&FOL.on)return;checkAlerts();
   for(const p of nearHome())want(p);
