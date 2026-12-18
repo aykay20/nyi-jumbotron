@@ -406,7 +406,11 @@ def track_state():
         a = _mi(r['from']['lat'], r['from']['lon'], L['lat'], L['lon']); b = _mi(L['lat'], L['lon'], r['to']['lat'], r['to']['lon'])
         t['flown'] = a; t['left'] = b; t['prog'] = 0 if L.get('ground') and t.get('state') != 'landed' else (100 if t.get('state') == 'landed' else round(100 * a / max(1, a + b)))
         mph = (L.get('gs') or 0) * 1.15078
-        if t.get('state') == 'air' and mph > 120: t['eta'] = time.time() + b / mph * 3600
+        if t.get('state') == 'air' and mph > 60:
+            alt = L.get('alt') or 0
+            cruise = mph if alt >= 20000 else (max(mph, 500) if b > 300 else mph)  # just after takeoff the plane is still slow
+            hours = max(0, b - 100) / cruise + min(b, 100) / min(max(mph, 180), 300)
+            t['eta'] = time.time() + hours * 3600
     t['now'] = time.time()
     return t
 def track_loop():

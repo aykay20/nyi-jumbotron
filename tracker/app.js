@@ -139,6 +139,10 @@ function trimInfo(){const k=Object.keys(INFO);if(k.length>1500)k.sort((a,b)=>INF
 
 /* ---------- facts for one plane, in plain words ---------- */
 const REGIONAL={ENY:['AAL','American Eagle'],JIA:['AAL','American Eagle'],PDT:['AAL','American Eagle'],EDV:['DAL','Delta Connection'],GJS:['UAL','United Express'],JZA:['ACA','Air Canada Express']};
+// time left: right after takeoff a jet is still slow, so the current speed would say 11 hours for JFK to London.
+// Long trips use a normal jet cruising speed until the plane is up high; the last 100 miles are slower (approach).
+function hoursLeft(b,mph,alt){if(!(mph>60))return null;const cruise=(alt||0)>=20000?mph:(b>300?Math.max(mph,500):mph);
+ return Math.max(0,b-100)/cruise+Math.min(b,100)/Math.min(Math.max(mph,180),300)}
 function airlineByIcao(c){if(c&&REGIONAL[c])c=REGIONAL[c][0];return c&&AL_ICAO[c]||null}
 function facts(p){
   const ac=(p.test?p.info.aircraft:(INFO[p.hex]||{}).aircraft)||null;
@@ -161,7 +165,7 @@ function facts(p){
   const icaoType=(ac&&ac.icao_type)||p.t||'';
   const P=pos(p),dist=miles(home(),P);
   let prog=null,status='',tripTxt='';
-  if(o&&d&&o.latitude!=null&&d.latitude!=null){const a=miles({lat:o.latitude,lon:o.longitude},P),b=miles(P,{lat:d.latitude,lon:d.longitude});prog=Math.round(100*a/Math.max(1,a+b));const mph=p.gs*1.15078,hl=mph>100?b/mph:null;
+  if(o&&d&&o.latitude!=null&&d.latitude!=null){const a=miles({lat:o.latitude,lon:o.longitude},P),b=miles(P,{lat:d.latitude,lon:d.longitude});prog=Math.round(100*a/Math.max(1,a+b));const mph=p.gs*1.15078,hl=hoursLeft(b,mph,p.alt);
    const ht=hl==null||hl<1/60?'':' · about '+(hl>=1?Math.floor(hl)+' h '+String(Math.round(hl%1*60)).padStart(2,'0')+' min':Math.round(hl*60)+' min')+' to go';
    tripTxt=prog+'% of the way · '+U.dist(a).replace(/\.\d /,' ')+' flown of '+U.dist(a+b).replace(/\.\d /,' ')+ht;}
   const dDest=d&&d.latitude!=null?miles(P,{lat:d.latitude,lon:d.longitude}):1e9,dOrig=o&&o.latitude!=null?miles(P,{lat:o.latitude,lon:o.longitude}):1e9;
@@ -311,14 +315,19 @@ async function prefetchHome(){const h=home();for(let z=12;z<=16;z++){const n=2**
  for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++){try{await fetch(`/air/tile?k=photo&z=${z}&x=${Math.floor(cx)+dx}&y=${Math.floor(cy)+dy}`)}catch(e){}}}}
 function initMap(){
   if(MAP||!window.L)return;
-  MAP=L.map('map',{zoomControl:true,attributionControl:true,worldCopyJump:true,minZoom:3,maxZoom:19,zoomSnap:0,inertia:true,touchZoom:true,dragging:true,doubleClickZoom:true,bounceAtZoomLimits:false,preferCanvas:true,wheelPxPerZoomLevel:90}).setView([home().lat,home().lon],11);
+  MAP=L.map('map',{zoomControl:true,attributionControl:true,worldCopyJump:true,minZoom:3,maxZoom:19,zoomSnap:0,inertia:true,touchZoom:true,dragging:true,doubleClickZoom:false,bounceAtZoomLimits:false,preferCanvas:true,wheelPxPerZoomLevel:90}).setView([home().lat,home().lon],11);
   MAP.zoomControl.setPosition('bottomleft');
   MAP.attributionControl.setPrefix(false);
   if(window.FT_MAPBASE)window.FT_MAPBASE(MAP,ATTR);   // the web preview brings its own picture
   else{tiles=L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR,crossOrigin:false,keepBuffer:2,updateWhenZooming:false,updateWhenIdle:true}).addTo(MAP);
    usgs=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:11,maxNativeZoom:16,maxZoom:19,keepBuffer:2,updateWhenZooming:false,updateWhenIdle:true}).addTo(MAP);
    setTimeout(prefetchHome,8000);
+   // over the ocean the US photos are black: make black see-through so the satellite map underneath shows
+   usgs.on('tileload',e=>{const im=e.tile;if(im._clean)return;try{const c=document.createElement('canvas');c.width=im.naturalWidth||256;c.height=im.naturalHeight||256;const g=c.getContext('2d');g.drawImage(im,0,0);
+    const d=g.getImageData(0,0,c.width,c.height),a=d.data;let n=0;for(let i=0;i<a.length;i+=4){if(a[i]+a[i+1]+a[i+2]<30){a[i+3]=0;n++}}
+    if(!n)return;if(n>a.length/4*.97){im.style.visibility='hidden';return}g.putImageData(d,0,0);im._clean=true;im.src=c.toDataURL()}catch(er){}});
    }
+  oneFingerZoom();
   MAP.on('movestart zoomstart',()=>{window.FT_MOVING=true});MAP.on('moveend zoomend',()=>{clearTimeout(window.FT_MT);window.FT_MT=setTimeout(()=>{window.FT_MOVING=false},400)});
   trailLayer=L.layerGroup().addTo(MAP);
   MAP.on('moveend zoomend',()=>{drawAirports();if(S.mode==='map'&&!alertOn&&!picking&&!window.FT_MOVING)refreshMarkers();if(S.mode==='map'){clearTimeout(poll.m);poll.m=setTimeout(poll,600)}});
@@ -326,6 +335,24 @@ function initMap(){
   MAP.on('click',()=>{if(sel&&!picking){sel=null;renderMapUI();refreshMarkers()}});
   buildStatic();
 }
+// zoom with one finger, like phone maps: tap twice and keep the finger down, then slide up to zoom in, down to zoom out. A quick double tap zooms in.
+function oneFingerZoom(){const el=MAP.getContainer();let last={t:0,x:0,y:0},zm=null,fingers=0;
+ el.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;fingers++;if(fingers>1){if(zm){zm=null;MAP.dragging.enable()}return}
+  const n=performance.now();if(n-last.t<320&&Math.hypot(e.clientX-last.x,e.clientY-last.y)<45){const r=el.getBoundingClientRect();
+   zm={y:e.clientY,z:MAP.getZoom(),at:MAP.containerPointToLatLng([e.clientX-r.left,e.clientY-r.top]),moved:false};MAP.dragging.disable();last.t=0}
+  else last={t:n,x:e.clientX,y:e.clientY}},true);
+ el.addEventListener('pointermove',e=>{if(!zm||e.pointerType!=='touch')return;const dz=(zm.y-e.clientY)/110;if(Math.abs(dz)>.05)zm.moved=true;
+  MAP.setZoomAround(zm.at,Math.max(MAP.getMinZoom(),Math.min(MAP.getMaxZoom(),zm.z+dz)),{animate:false})},true);
+ const up=e=>{if(e.pointerType!=='touch')return;fingers=Math.max(0,fingers-1);if(!zm)return;if(!zm.moved)MAP.setZoomAround(zm.at,Math.min(MAP.getMaxZoom(),zm.z+1));zm=null;MAP.dragging.enable()};
+ el.addEventListener('pointerup',up,true);el.addEventListener('pointercancel',up,true);}
+// touchscreen test: shows how many fingers the screen reports at once
+function touchTest(){const o=document.createElement('div');o.className='ttest';o.innerHTML='<div class="tt-msg">Put one, then two fingers on the screen</div><div class="tt-n">0</div><div class="tt-sub">fingers right now · most at once: <b>0</b></div><button>Done</button>';
+ document.body.appendChild(o);const act=new Map();let most=0;const show=()=>{const n=act.size;most=Math.max(most,n);o.querySelector('.tt-n').textContent=n;o.querySelector('b').textContent=most;
+  o.querySelectorAll('.tt-dot').forEach(d=>d.remove());for(const [,p] of act){const d=document.createElement('div');d.className='tt-dot';d.style.left=p.x+'px';d.style.top=p.y+'px';o.appendChild(d)}};
+ o.addEventListener('pointerdown',e=>{if(e.target.tagName==='BUTTON')return;act.set(e.pointerId,{x:e.clientX,y:e.clientY});show()});
+ o.addEventListener('pointermove',e=>{if(act.has(e.pointerId)){act.set(e.pointerId,{x:e.clientX,y:e.clientY});show()}});
+ const end=e=>{act.delete(e.pointerId);show()};o.addEventListener('pointerup',end);o.addEventListener('pointercancel',end);
+ o.querySelector('button').onclick=()=>o.remove();}
 function fitHome(){if(!MAP)return;const h=home(),r=S.radius*1609.34;MAP.fitBounds(L.latLng(h.lat,h.lon).toBounds(r*2.1),{animate:false})}
 function buildStatic(){
   if(!MAP)return;
@@ -651,6 +678,7 @@ function setBody(){
   case 'display':return row('Units',ch('units','everyday','Everyday (ft, mph, mi)')+ch('units','pilot','Pilot (ft, knots, nm)')+ch('units','metric','Metric (m, km/h, km)'))
    +row('Airport codes',ch('icao',false,'3-letter (JFK)')+ch('icao',true,'4-letter ICAO (KJFK)'),'ICAO codes are what pilots and controllers use.')
    +row('Clock',ch('clock24',false,'12-hour')+ch('clock24',true,'24-hour'))
+   +row('Touchscreen',`<button data-act="ttest">Test how many fingers it sees</button>`,'Pinch needs the screen to report two fingers at once. You can also zoom with one finger: tap twice, keep the finger down, and slide up or down.')
    +row('Night mode',`<button data-act="night" aria-pressed="${NIGHT}">${NIGHT?'✓ On: screen dimmed':'Off'}</button>`,'Dims the whole screen until you turn it off. Also in the hockey screen\'s menu (tap once).');
   case 'layers':return row('On the map',tg('rings','Range rings')+tg('rwy','JFK runway lines')+tg('trails','Flight trails')+tg('airports','Airport codes'))
    +row('',tg('tags','Plane labels')+tg('vec','Speed vectors (1 min ahead)')+tg('altcol','Color by height')+tg('blocks','ATC data tags'),'Speed vectors show where each plane will be in one minute. ATC data tags add height in hundreds of feet, speed in knots, climb arrow and squawk code.')
@@ -691,7 +719,7 @@ function renderPick(){
   usgsKind('roads');
   const K=['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM,'];
   const kb=pickKb?`<div class="pickkb">${K.map(r=>`<div>${[...r].map(c=>`<button data-pk="${c}">${c}</button>`).join('')}</div>`).join('')}<div><button data-pk="SP" style="min-width:260px">space</button><button data-pk="DEL">⌫</button></div></div>`:'';
-  view.innerHTML=`<div class="mapui"><div class="pickbar"><span style="flex:1">Drag the map so the cross is right on your house. Pinch to zoom, or type the address.</span><button data-act="psave" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Save here</button><button data-act="pcancel">Cancel</button></div>
+  view.innerHTML=`<div class="mapui"><div class="pickbar"><span style="flex:1">Drag the map so the cross is right on your house. Pinch, or tap twice and slide one finger up or down to zoom. Or type the address.</span><button data-act="psave" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Save here</button><button data-act="pcancel">Cancel</button></div>
    <div class="addrbar"><input id="addr" placeholder="Address, like 12 Main St, Lawrence NY" value="${esc(pickAddr)}" autocomplete="off"><button data-act="pkb">⌨</button><button data-act="pfind" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Find</button><span class="addrmsg">${esc(pickMsg)}</span></div>${kb}
    <svg class="cross" viewBox="0 0 60 60" aria-hidden="true"><path d="M30 0V24M30 36V60M0 30H24M36 30H60" stroke="#fff" stroke-width="4"/><path d="M30 0V24M30 36V60M0 30H24M36 30H60" stroke="#f47a2a" stroke-width="2"/><circle cx="30" cy="30" r="4" fill="#f47a2a"/></svg></div>`;
   view.classList.add('passthru');
@@ -724,6 +752,7 @@ function wire(){
     else if(a==='home'){fitHome()}
     else if(a==='test'){showSet=false;testAlert();return}
     else if(a==='hockey'){showSet=false;parent.postMessage('ft:hockey','*')}
+    else if(a==='ttest'){showSet=false;render();touchTest();return}
     else if(a==='night'){NIGHT=!NIGHT;save('ft.night',NIGHT);if(KIOSK)parent.postMessage(NIGHT?'ft:night:on':'ft:night:off','*');dimNow()}
     else if(a==='follow'){folSet(folTyped);return}
     else if(a==='unfollow'){folClear();return}
