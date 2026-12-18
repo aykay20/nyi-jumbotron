@@ -63,7 +63,7 @@ ADSBDB = os.environ.get('JUMBO_ADSBDB', 'https://api.adsbdb.com/v0/')
 LOGO_CDN = os.environ.get('JUMBO_LOGOS', 'https://cdn.jsdelivr.net/npm/soaring-symbols@0.6.5/dist/airlines/')
 PHOTO_HOSTS = tuple(os.environ.get('JUMBO_PHOTO_HOSTS', 'airport-data.com').split(','))
 LOGO_DIR = os.path.join(HERE, 'tracker_cache', 'logos')
-AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0}
+AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0, 'geo_next': 0.0, 'geo_pause': 0.0}
 # Plane photos: Planespotters.net public photo API (photographer named on screen, photo links to its page, picture loaded straight from Planespotters by the screen)
 PLANESPOTTERS = os.environ.get('JUMBO_PS', 'https://api.planespotters.net/pub/photos/hex/')
 PS_AGENT = 'KannerKreationsJumbotron/5 (home flight display; +https://api.github.com/repositories/1501117726)'
@@ -137,6 +137,45 @@ def air_info(q):
     body = json.dumps(out).encode()
     with LOCK: CACHE[key] = (time.time(), body, 'application/json')
     return body
+
+
+# ---------- sharper map for the house: USGS aerial photos (public domain, 1 m, United States), saved on the Pi after the first download ----------
+USGS_TILES = {'photo': 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/%d/%d/%d',
+              'roads': 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/%d/%d/%d'}
+TILE_DIR = os.path.join(HERE, 'tracker_cache', 'tiles')
+def air_tile(q):
+    kind = q.get('k', ['photo'])[0]
+    if kind not in USGS_TILES: raise PermissionError
+    z, x, y = (int(q.get(n, ['0'])[0]) for n in ('z', 'x', 'y'))
+    if not (0 <= z <= 19 and 0 <= x < 2 ** z and 0 <= y < 2 ** z): raise ValueError('bad tile')
+    path = os.path.join(TILE_DIR, kind, str(z), str(x), '%d.jpg' % y)
+    try:
+        with open(path, 'rb') as f: return f.read(), 'image/jpeg'
+    except OSError: pass
+    req = urllib.request.Request(USGS_TILES[kind] % (z, y, x), headers={'User-Agent': 'KannerKreationsJumbotron/5 (home flight display)'})
+    with urllib.request.urlopen(req, timeout=15) as r: body = r.read(); ct = r.headers.get('Content-Type', 'image/jpeg')
+    if not ct.startswith('image/') or len(body) < 200: raise ValueError('no picture here')
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f: f.write(body)
+    except OSError: pass
+    return body, ct
+
+# ---------- find an address (OpenStreetMap Nominatim: one search at a time, at most 1 a second, no typing-as-you-go, results kept) ----------
+GEO_CACHE = {}
+def air_geo(q):
+    text = ' '.join(q.get('q', [''])[0].split())[:120]
+    if len(text) < 3: raise ValueError('type more of the address')
+    key = text.lower()
+    if key in GEO_CACHE: return GEO_CACHE[key]
+    url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q=' + urllib.parse.quote(text)
+    code, body = _air_get(url, 'geo', 1.1, 'KannerKreationsJumbotron/5 (home flight display; finds the house once)')
+    if code != 200: raise ValueError('address search answered %s' % code)
+    res = json.loads(body)
+    out = json.dumps({'found': bool(res), 'lat': float(res[0]['lat']) if res else None, 'lon': float(res[0]['lon']) if res else None,
+                      'name': res[0].get('display_name', '') if res else ''}).encode()
+    GEO_CACHE[key] = out
+    return out
 
 PHOTO_TAILS = {}  # picture fingerprint -> the planes it was sent for
 def air_photo(q):
@@ -519,6 +558,11 @@ class H(http.server.SimpleHTTPRequestHandler):
                     if p.path == '/air/info': return self.send_bytes(air_info(q), 'application/json')
                     if p.path == '/air/photo': body, ct = air_photo(q); return self.send_bytes(body, ct)
                     if p.path == '/air/logo': return self.send_bytes(air_logo(q), 'image/svg+xml')
+                    if p.path == '/air/tile':
+                        body, ct = air_tile(q)
+                        self.send_response(200); self.send_header('Content-Type', ct); self.send_header('Cache-Control', 'max-age=2592000')
+                        self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
+                    if p.path == '/air/geo': return self.send_bytes(air_geo(q), 'application/json')
                 except PermissionError:
                     return self.send_bytes(b'no', 'text/plain', 403)
                 return self.send_bytes(b'no', 'text/plain', 404)

@@ -303,14 +303,21 @@ function tick(){clearTimeout(timer);if(S.mode!=='table'||showSet||alertOn||(FOL&
 /* ---------- the map (broadcast and radar looks) ---------- */
 let MAP=null,tiles=null,MK=new Map(),homeMk=null,rings=null,rwyLayer=null,aptLayer=null,trailLayer=null,sel=null,picking=false;
 const TILE_URL='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg';
-const ATTR='Planes: <a href="https://adsb.fi">adsb.fi</a> · Map: <a href="https://cloudless.eox.at">EOxCloudless 2025</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)';
+const ATTR='Planes: <a href="https://adsb.fi">adsb.fi</a> · Map: <a href="https://cloudless.eox.at">EOxCloudless 2025</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025) · Close up in the US: USGS The National Map: Orthoimagery';
+const US_BOUNDS=[[24.3,-125],[49.5,-66.8]];let usgs=null;
+function usgsKind(k){if(!usgs)return;usgs.setUrl('/air/tile?k='+k+'&z={z}&x={x}&y={y}')}
+// fetch the sharp photos around the house once, so zooming in there is instant (they are kept on the Pi)
+async function prefetchHome(){const h=home();for(let z=12;z<=16;z++){const n=2**z,cx=(h.lon+180)/360*n,la=h.lat*Math.PI/180,cy=(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n,r=z>=15?2:1;
+ for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++){try{await fetch(`/air/tile?k=photo&z=${z}&x=${Math.floor(cx)+dx}&y=${Math.floor(cy)+dy}`)}catch(e){}}}}
 function initMap(){
   if(MAP||!window.L)return;
-  MAP=L.map('map',{zoomControl:true,attributionControl:true,worldCopyJump:true,minZoom:3,maxZoom:15,zoomSnap:.5,tap:true,inertia:true}).setView([home().lat,home().lon],11);
+  MAP=L.map('map',{zoomControl:true,attributionControl:true,worldCopyJump:true,minZoom:3,maxZoom:19,zoomSnap:.5,inertia:true,touchZoom:true,dragging:true,doubleClickZoom:true,bounceAtZoomLimits:false}).setView([home().lat,home().lon],11);
   MAP.zoomControl.setPosition('bottomleft');
   MAP.attributionControl.setPrefix(false);
   if(window.FT_MAPBASE)window.FT_MAPBASE(MAP,ATTR);   // the web preview brings its own picture
-  else tiles=L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:15,attribution:ATTR,crossOrigin:false,keepBuffer:1}).addTo(MAP);
+  else{tiles=L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR,crossOrigin:false,keepBuffer:3,updateWhenZooming:false}).addTo(MAP);
+   usgs=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:11,maxNativeZoom:16,maxZoom:19,keepBuffer:3,updateWhenZooming:false}).addTo(MAP);
+   setTimeout(prefetchHome,8000);}
   trailLayer=L.layerGroup().addTo(MAP);
   MAP.on('moveend zoomend',()=>{drawAirports();if(S.mode==='map'&&!alertOn&&!picking)refreshMarkers();if(S.mode==='map'){clearTimeout(poll.m);poll.m=setTimeout(poll,600)}});
   MAP.on('zoomend',()=>{$('map').classList.toggle('notags',!S.tags||MAP.getZoom()<8);$('map').classList.toggle('small',MAP.getZoom()<7)});
@@ -645,7 +652,7 @@ function setBody(){
    +row('Night',tg('dim','Dim screen 11 PM to 7 AM'));
   case 'layers':return row('On the map',tg('rings','Range rings')+tg('rwy','JFK runway lines')+tg('trails','Flight trails')+tg('airports','Airport codes'))
    +row('',tg('tags','Plane labels')+tg('vec','Speed vectors (1 min ahead)')+tg('altcol','Color by height')+tg('blocks','ATC data tags'),'Speed vectors show where each plane will be in one minute. ATC data tags add height in hundreds of feet, speed in knots, climb arrow and squawk code.')
-   +row('Range',ch('radius',10,'10 mi')+ch('radius',15,'15 mi')+ch('radius',25,'25 mi'),'How far from the house counts as near: for the cards, stats, alerts and the rings.');
+   +row('Range',ch('radius',5,'5 mi')+ch('radius',10,'10 mi')+ch('radius',15,'15 mi')+ch('radius',25,'25 mi'),'How far from the house counts as near: for the cards, stats, alerts and the rings.');
   case 'filters':return row('Height',ch('filter','all','All planes')+ch('filter','low','Below 10,000 ft')+ch('filter','high','Above 10,000 ft'))
    +row('Types',tg('heavy','Heavies only (big jets)')+tg('hidePvt','Hide private planes')+tg('ground','Show planes on the ground'),'Filters apply to table mode and both map looks.');
   case 'radar':return row('Sweep speed',ch('sweep',2.4,'Fast 2.4 s')+ch('sweep',4.8,'Airport radar 4.8 s')+ch('sweep',12,'Long-range 12 s'),'Airport approach radars turn about once every 4 to 5 seconds. Long-range radars are slower.')
@@ -657,13 +664,15 @@ function setBody(){
   case 'home':return row('Home spot',HOME?`<span style="font-size:16px;font-weight:600;color:#5be37d">✓ Saved on this screen. It's the orange HOME dot.</span>`:`<span style="font-size:16px;font-weight:600;color:#ffd08a">Not set yet, so everything is centered on JFK.</span>`)
    +row('Set it',`<button data-act="pick" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Pick my house on the map</button>`,'Move the map until the cross is on your house, then tap Save. It stays on this screen only.')
    +row('Or type it',`<input id="hLat" inputmode="decimal" placeholder="Latitude" aria-label="Latitude" value="${HOME?HOME.lat.toFixed(4):''}"><input id="hLon" inputmode="decimal" placeholder="Longitude" aria-label="Longitude" value="${HOME?HOME.lon.toFixed(4):''}"><button data-act="hsave">Save</button>`,homeMsg||'For AvGeeks who know their coordinates. Example: 40.6413 and -73.7781 is JFK.')
-   +row('Near means within',ch('radius',10,'10 mi')+ch('radius',15,'15 mi')+ch('radius',25,'25 mi'));
+   +row('Near means within',ch('radius',5,'5 mi')+ch('radius',10,'10 mi')+ch('radius',15,'15 mi')+ch('radius',25,'25 mi'));
   case 'about':return `<div class="credits">
    <p><b>Live planes:</b> <a href="https://adsb.fi">adsb.fi</a> open data, for personal, non-commercial use.</p>
    <p><b>Plane and route facts:</b> adsbdb.com. Route data by David Taylor, Edinburgh and Jim Mason, Glasgow. Routes come from flight schedules, so now and then one is wrong.</p>
    <p><b>Plane photos:</b> Planespotters.net and airport-data.com, by their photographers (named under each photo).</p>
    <p><b>Airline logos:</b> Soaring Symbols. The logos belong to the airlines.</p>
    <p><b>Satellite map:</b> EOxCloudless 2025 by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025).</p>
+   <p><b>Close-up map photos (United States):</b> USGS The National Map: Orthoimagery (public domain).</p>
+   <p><b>Address search:</b> © OpenStreetMap contributors (Nominatim).</p>
    <p><b>Runways and airports:</b> OurAirports (public domain).</p>
    <p style="color:#8d98ab">Status: ${lastOK?'live data '+Math.round((nowMs()-lastOK)/1000)+' seconds ago':'no live data yet'} · ${PL.size} planes in memory.</p></div>`;
   }
@@ -672,9 +681,16 @@ function setHTML(){return `<div class="set" role="dialog" aria-label="Settings">
    <div class="body"><h3>${TABS[tab]}</h3>${setBody()}</div></div>`}
 
 /* ---------- home picking ---------- */
+let pickKb=false,pickAddr='',pickMsg='';
+async function findAddr(){const a=($('addr')||{}).value||pickAddr;pickAddr=a;pickMsg='Looking…';pickKb=false;renderPick();wire();
+ try{const j=await (await fetch('/air/geo?q='+encodeURIComponent(a))).json();if(j.found){MAP.setView([j.lat,j.lon],18,{animate:false});pickMsg='Found. Now move the cross onto your house.'}else pickMsg='Not found. Try adding the town and state.'}catch(e){pickMsg='The address search is not answering right now.'}renderPick();wire()}
 function renderPick(){
   S.mode='map';renderMap();
-  view.innerHTML=`<div class="mapui"><div class="pickbar"><span style="flex:1">Drag the map so the cross is right on your house. Pinch or use + and − to zoom in close.</span><button data-act="psave" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Save here</button><button data-act="pcancel">Cancel</button></div>
+  usgsKind('roads');
+  const K=['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM,'];
+  const kb=pickKb?`<div class="pickkb">${K.map(r=>`<div>${[...r].map(c=>`<button data-pk="${c}">${c}</button>`).join('')}</div>`).join('')}<div><button data-pk="SP" style="min-width:260px">space</button><button data-pk="DEL">⌫</button></div></div>`:'';
+  view.innerHTML=`<div class="mapui"><div class="pickbar"><span style="flex:1">Drag the map so the cross is right on your house. Pinch to zoom, or type the address.</span><button data-act="psave" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Save here</button><button data-act="pcancel">Cancel</button></div>
+   <div class="addrbar"><input id="addr" placeholder="Address, like 12 Main St, Lawrence NY" value="${esc(pickAddr)}" autocomplete="off"><button data-act="pkb">⌨</button><button data-act="pfind" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Find</button><span class="addrmsg">${esc(pickMsg)}</span></div>${kb}
    <svg class="cross" viewBox="0 0 60 60" aria-hidden="true"><path d="M30 0V24M30 36V60M0 30H24M36 30H60" stroke="#fff" stroke-width="4"/><path d="M30 0V24M30 36V60M0 30H24M36 30H60" stroke="#f47a2a" stroke-width="2"/><circle cx="30" cy="30" r="4" fill="#f47a2a"/></svg></div>`;
   view.classList.add('passthru');
 }
@@ -709,11 +725,15 @@ function wire(){
     else if(a==='follow'){folSet(folTyped);return}
     else if(a==='unfollow'){folClear();return}
     else if(a==='pick'){showSet=false;picking=true;render();if(HOME)MAP.setView([HOME.lat,HOME.lon],13,{animate:false});else fitHome();return}
-    else if(a==='psave'){const c=MAP.getCenter();setHome(c.lat,((c.lng+540)%360)-180);picking=false;showSet=true;tab='home';homeMsg='Saved. The map, rings, cards and alerts now use your house.'}
-    else if(a==='pcancel'){picking=false;showSet=true;tab='home'}
+    else if(a==='pkb'){pickAddr=($('addr')||{}).value||pickAddr;pickKb=!pickKb;renderPick();wire();return}
+    else if(a==='pfind'){findAddr();return}
+    else if(a==='psave'){usgsKind('photo');const c=MAP.getCenter();setHome(c.lat,((c.lng+540)%360)-180);picking=false;showSet=true;tab='home';homeMsg='Saved. The map, rings, cards and alerts now use your house.'}
+    else if(a==='pcancel'){usgsKind('photo');picking=false;showSet=true;tab='home'}
     else if(a==='hsave'){const la=parseFloat($('hLat').value),lo=parseFloat($('hLon').value);
       if(isFinite(la)&&isFinite(lo)&&Math.abs(la)<=85&&Math.abs(lo)<=180){setHome(la,lo);homeMsg='Saved.'}else homeMsg='Those numbers don\'t look right. Latitude is between -85 and 85, longitude between -180 and 180.'}
     render();if(S.mode!=='map')poll()});
+  view.querySelectorAll('[data-pk]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.pk,i=$('addr');let v=i?i.value:pickAddr;v=k==='DEL'?v.slice(0,-1):(v+(k==='SP'?' ':k)).slice(0,120);pickAddr=v;if(i)i.value=v});
+  {const i=$('addr');if(i)i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){pickAddr=i.value;findAddr()}};}
   view.querySelectorAll('[data-k]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.k;folTyped=k==='DEL'?folTyped.slice(0,-1):(folTyped+k).slice(0,8);folMsg='';render()});
   view.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;homeMsg='';render()});
   view.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{alertBack=null;S.mode=b.dataset.m;sel=null;showSet=false;saveCfg();render();if(S.mode==='map')fitHome();poll()});
@@ -802,7 +822,7 @@ start();
 })();
 
 /* inside the jumbotron: pass the hockey keys and a quick triple tap up to the hockey screen */
-if(window.parent!==window){document.addEventListener('keydown',e=>{if(!e.ctrlKey&&!e.altKey&&/^(t|T|w|W|r|R|u|U|Escape)$/.test(e.key))parent.postMessage('ft:key:'+e.key,'*')});
+if(window.parent!==window){document.addEventListener('keydown',e=>{if(e.target&&e.target.closest&&e.target.closest('input,textarea'))return;if(!e.ctrlKey&&!e.altKey&&/^(t|T|w|W|r|R|u|U|Escape)$/.test(e.key))parent.postMessage('ft:key:'+e.key,'*')});
  let ftTaps=[];document.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,a,input,select,label,.set,.leaflet-container'))return;const n=performance.now();ftTaps=ftTaps.filter(t=>n-t<1200);ftTaps.push(n);if(ftTaps.length>=3){ftTaps=[];parent.postMessage('ft:tap3','*')}});}
 /* tapping a Planespotters photo opens its page; inside the jumbotron the page opens over the screen with a BACK button */
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a.pslink');if(!a||window.parent===window)return;e.preventDefault();parent.postMessage('ft:open:'+a.href,'*')},true);

@@ -110,3 +110,12 @@ button[aria-pressed=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}
 .landed-flash div{font-family:'Barlow Condensed';font-weight:800;font-size:170px;line-height:.9;color:#fff;letter-spacing:4px}
 .landed-flash span{font-family:'Barlow Condensed';font-weight:800;font-size:44px;color:#f47a2a;text-transform:uppercase;letter-spacing:2px}
 @keyframes lfpulse{0%,100%{background:rgba(7,22,52,.88)}50%{background:rgba(244,122,42,.55)}}
+
+/* picking the house: address box and on-screen keyboard */
+.addrbar{position:absolute;left:16px;right:16px;top:74px;display:flex;gap:8px;align-items:center;z-index:6}
+.addrbar input{flex:1;font:600 20px Barlow,sans-serif;padding:10px 12px;border-radius:8px;border:2px solid #f47a2a;background:#071634;color:#fff}
+.addrbar button{font:700 18px Barlow,sans-serif;padding:10px 14px;border-radius:8px;border:2px solid #1d3a75;background:#071634;color:#fff}
+.addrmsg{position:absolute;left:4px;top:52px;font:600 15px Barlow,sans-serif;color:#ffd08a;text-shadow:0 1px 3px #000}
+.pickkb{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;background:rgba(7,22,52,.95);padding:8px;border-radius:10px;z-index:6}
+.pickkb div{display:flex;gap:5px;justify-content:center;margin:4px 0}
+.pickkb button{min-width:46px;font:700 19px Barlow,sans-serif;padding:8px 0;border-radius:6px;border:1px solid #1d3a75;background:#0e2552;color:#fff}
