@@ -311,15 +311,17 @@ async function prefetchHome(){const h=home();for(let z=12;z<=16;z++){const n=2**
  for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++){try{await fetch(`/air/tile?k=photo&z=${z}&x=${Math.floor(cx)+dx}&y=${Math.floor(cy)+dy}`)}catch(e){}}}}
 function initMap(){
   if(MAP||!window.L)return;
-  MAP=L.map('map',{zoomControl:true,attributionControl:true,worldCopyJump:true,minZoom:3,maxZoom:19,zoomSnap:.5,inertia:true,touchZoom:true,dragging:true,doubleClickZoom:true,bounceAtZoomLimits:false}).setView([home().lat,home().lon],11);
+  MAP=L.map('map',{zoomControl:true,attributionControl:true,worldCopyJump:true,minZoom:3,maxZoom:19,zoomSnap:0,inertia:true,touchZoom:true,dragging:true,doubleClickZoom:true,bounceAtZoomLimits:false,preferCanvas:true,wheelPxPerZoomLevel:90}).setView([home().lat,home().lon],11);
   MAP.zoomControl.setPosition('bottomleft');
   MAP.attributionControl.setPrefix(false);
   if(window.FT_MAPBASE)window.FT_MAPBASE(MAP,ATTR);   // the web preview brings its own picture
-  else{tiles=L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR,crossOrigin:false,keepBuffer:3,updateWhenZooming:false}).addTo(MAP);
-   usgs=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:11,maxNativeZoom:16,maxZoom:19,keepBuffer:3,updateWhenZooming:false}).addTo(MAP);
-   setTimeout(prefetchHome,8000);}
+  else{tiles=L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR,crossOrigin:false,keepBuffer:2,updateWhenZooming:false,updateWhenIdle:true}).addTo(MAP);
+   usgs=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:11,maxNativeZoom:16,maxZoom:19,keepBuffer:2,updateWhenZooming:false,updateWhenIdle:true}).addTo(MAP);
+   setTimeout(prefetchHome,8000);
+   }
+  MAP.on('movestart zoomstart',()=>{window.FT_MOVING=true});MAP.on('moveend zoomend',()=>{clearTimeout(window.FT_MT);window.FT_MT=setTimeout(()=>{window.FT_MOVING=false},400)});
   trailLayer=L.layerGroup().addTo(MAP);
-  MAP.on('moveend zoomend',()=>{drawAirports();if(S.mode==='map'&&!alertOn&&!picking)refreshMarkers();if(S.mode==='map'){clearTimeout(poll.m);poll.m=setTimeout(poll,600)}});
+  MAP.on('moveend zoomend',()=>{drawAirports();if(S.mode==='map'&&!alertOn&&!picking&&!window.FT_MOVING)refreshMarkers();if(S.mode==='map'){clearTimeout(poll.m);poll.m=setTimeout(poll,600)}});
   MAP.on('zoomend',()=>{$('map').classList.toggle('notags',!S.tags||MAP.getZoom()<8);$('map').classList.toggle('small',MAP.getZoom()<7)});
   MAP.on('click',()=>{if(sel&&!picking){sel=null;renderMapUI();refreshMarkers()}});
   buildStatic();
@@ -757,7 +759,7 @@ function afterInfo(p){
   if(S.mode==='map'){if(sel===p.hex&&!showSet){renderMapUI();wire()}refreshMarkers()}
   else if(S.mode==='table'){const L=cyc();if(L[idx]===p&&!showSet)render(true)}
 }
-setInterval(()=>{if(S.mode==='map'&&!alertOn&&!picking&&!window.FT_PAUSED)refreshMarkers();dimNow()},1000);
+setInterval(()=>{if(S.mode==='map'&&!alertOn&&!picking&&!window.FT_PAUSED&&!window.FT_MOVING)refreshMarkers();dimNow()},1500);
 function fit(){const s=Math.min(innerWidth/1024,innerHeight/600);scr.style.transform=s===1?'':`scale(${s})`}
 addEventListener('resize',fit);fit();
 

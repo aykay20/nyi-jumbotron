@@ -1409,7 +1409,7 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
    else if(DEMO)waitCard(mt,'JUMBOTRON v3.3','PRESS  ▶ START TEST  BELOW');
    else waitCard(mt,'KANNER KREATIONS','CONNECTING TO THE NHL');
    if(TEST){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T('TEST  ·  REPLAY',W-90,27,'900 15px BS',WHITE,'center',2);}
-   if(S.ip&&S.showIp&&now*1000-S.showIp<30000){x.fillStyle='rgba(0,0,0,.85)';x.fillRect(212,250,600,110);x.fillStyle=ORANGE;x.fillRect(212,250,8,110);T('UPDATE FROM YOUR COMPUTER:',232,290,'800 22px BS','rgba(255,255,255,.75)','left',3);T('http://'+S.ip+':8765/update',232,336,'900 32px BS',WHITE,'left',1);}
+   if(S.ip&&S.showIp&&now*1000-S.showIp<30000){x.fillStyle='rgba(0,0,0,.85)';x.fillRect(212,250,600,110);x.fillStyle=ORANGE;x.fillRect(212,250,8,110);T('UPDATE FROM YOUR COMPUTER:',232,290,'800 22px BS','rgba(255,255,255,.75)','left',3);T('VERSION '+(MYVER||''),792,290,'800 22px BS',ORANGE,'right',3);T('http://'+S.ip+':8765/update',232,336,'900 32px BS',WHITE,'left',1);}
    if(S.err>=3){x.fillStyle='rgba(0,0,0,.7)';x.fillRect(0,H-30,W,30);T('NO CONNECTION TO NHL — RETRYING',512,H-9,'800 16px BS','#ffd24a','center',3);}}
  }catch(e){console.log('draw problem',e&&e.message);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;}
  requestAnimationFrame(frame);}
