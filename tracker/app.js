@@ -337,19 +337,19 @@ function initMap(){
 }
 // zoom with one finger, like phone maps: tap twice and keep the finger down, then slide up to zoom in, down to zoom out. A quick double tap zooms in.
 function oneFingerZoom(){const el=MAP.getContainer();let last={t:0,x:0,y:0},zm=null,fingers=0;
- el.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;fingers++;if(fingers>1){if(zm){zm=null;MAP.dragging.enable()}return}
+ el.addEventListener('pointerdown',e=>{if(e.pointerType==='pen')return;fingers++;if(fingers>1){if(zm){zm=null;MAP.dragging.enable()}return}
   const n=performance.now();if(n-last.t<320&&Math.hypot(e.clientX-last.x,e.clientY-last.y)<45){const r=el.getBoundingClientRect();
    zm={y:e.clientY,z:MAP.getZoom(),at:MAP.containerPointToLatLng([e.clientX-r.left,e.clientY-r.top]),moved:false};MAP.dragging.disable();last.t=0}
   else last={t:n,x:e.clientX,y:e.clientY}},true);
- el.addEventListener('pointermove',e=>{if(!zm||e.pointerType!=='touch')return;const dz=(zm.y-e.clientY)/110;if(Math.abs(dz)>.05)zm.moved=true;
+ el.addEventListener('pointermove',e=>{if(!zm)return;const dz=(zm.y-e.clientY)/110;if(Math.abs(dz)>.05)zm.moved=true;
   MAP.setZoomAround(zm.at,Math.max(MAP.getMinZoom(),Math.min(MAP.getMaxZoom(),zm.z+dz)),{animate:false})},true);
- const up=e=>{if(e.pointerType!=='touch')return;fingers=Math.max(0,fingers-1);if(!zm)return;if(!zm.moved)MAP.setZoomAround(zm.at,Math.min(MAP.getMaxZoom(),zm.z+1));zm=null;MAP.dragging.enable()};
+ const up=e=>{fingers=Math.max(0,fingers-1);if(!zm)return;if(!zm.moved)MAP.setZoomAround(zm.at,Math.min(MAP.getMaxZoom(),zm.z+1));zm=null;MAP.dragging.enable()};
  el.addEventListener('pointerup',up,true);el.addEventListener('pointercancel',up,true);}
 // touchscreen test: shows how many fingers the screen reports at once
 function touchTest(){const o=document.createElement('div');o.className='ttest';o.innerHTML='<div class="tt-msg">Put one, then two fingers on the screen</div><div class="tt-n">0</div><div class="tt-sub">fingers right now · most at once: <b>0</b></div><button>Done</button>';
  document.body.appendChild(o);const act=new Map();let most=0;const show=()=>{const n=act.size;most=Math.max(most,n);o.querySelector('.tt-n').textContent=n;o.querySelector('b').textContent=most;
   o.querySelectorAll('.tt-dot').forEach(d=>d.remove());for(const [,p] of act){const d=document.createElement('div');d.className='tt-dot';d.style.left=p.x+'px';d.style.top=p.y+'px';o.appendChild(d)}};
- o.addEventListener('pointerdown',e=>{if(e.target.tagName==='BUTTON')return;act.set(e.pointerId,{x:e.clientX,y:e.clientY});show()});
+ o.addEventListener('pointerdown',e=>{if(e.target.tagName==='BUTTON')return;act.set(e.pointerId,{x:e.clientX,y:e.clientY});o.querySelector('.tt-msg').textContent='The screen reports touches as: '+(e.pointerType==='touch'?'a touchscreen':e.pointerType==='mouse'?'a mouse':e.pointerType);show()});
  o.addEventListener('pointermove',e=>{if(act.has(e.pointerId)){act.set(e.pointerId,{x:e.clientX,y:e.clientY});show()}});
  const end=e=>{act.delete(e.pointerId);show()};o.addEventListener('pointerup',end);o.addEventListener('pointercancel',end);
  o.querySelector('button').onclick=()=>o.remove();}
