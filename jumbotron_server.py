@@ -66,7 +66,7 @@ LOGO_DIR = os.path.join(HERE, 'tracker_cache', 'logos')
 AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0}
 # Plane photos: Planespotters.net public photo API (photographer named on screen, photo links to its page, picture loaded straight from Planespotters by the screen)
 PLANESPOTTERS = os.environ.get('JUMBO_PS', 'https://api.planespotters.net/pub/photos/hex/')
-PS_AGENT = 'KannerKreationsJumbotron/4 (home flight display; +https://github.com/OWNER/jumbotron)'
+PS_AGENT = 'KannerKreationsJumbotron/5 (home flight display; +https://api.github.com/repositories/1501117726)'
 AIR_LOCK = threading.Lock()
 
 def _air_get(url, kind, gap, agent=None):
@@ -490,7 +490,10 @@ class H(http.server.SimpleHTTPRequestHandler):
             if p.path == '/track/state':
                 return self.send_bytes(json.dumps(track_state()), 'application/json')
             if p.path == '/info':
-                return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version()}), 'application/json')
+                saved = ''
+                try: saved = open(REPO_NAME_FILE).read().strip()
+                except Exception: pass
+                return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version(), 'github': saved or 'not found yet'}), 'application/json')
             if not self.local_only():  # other computers may only use the update page
                 return self.send_bytes('Open /update to update the jumbotron.', 'text/plain', 403)
             if p.path == '/cmd':
@@ -558,8 +561,21 @@ class H(http.server.SimpleHTTPRequestHandler):
 
 
 # ---------- automatic updates from GitHub (checked every hour, never during a game) ----------
-REPO_RAW = 'https://raw.githubusercontent.com/OWNER/jumbotron/main/'
-REPO_ZIP = 'https://codeload.github.com/OWNER/jumbotron/zip/refs/heads/main'
+# The jumbotron's GitHub folder is found by its number, so a new GitHub username doesn't break updates.
+REPO_ID = '1501117726'
+REPO_NAME_FILE = os.path.join(HERE, 'repo_name.txt')
+def repo_name():
+    try:
+        req = urllib.request.Request('https://api.github.com/repositories/' + REPO_ID, headers={'User-Agent': 'KannerKreationsJumbotron', 'Accept': 'application/vnd.github+json'})
+        with urllib.request.urlopen(req, timeout=15) as r: name = json.loads(r.read()).get('full_name') or ''
+        if '/' in name:
+            try: open(REPO_NAME_FILE, 'w').write(name)
+            except Exception: pass
+            return name
+    except Exception:
+        pass
+    try: return open(REPO_NAME_FILE).read().strip()
+    except Exception: return ''
 STATE = {'mode': 'boot', 'mode_at': 0}
 def auto_update_loop():
     time.sleep(90)
@@ -567,10 +583,12 @@ def auto_update_loop():
         try:
             busy = STATE['mode'] in ('live', 'int', 'pre') and time.time() - STATE['mode_at'] < 120
             if not busy:
-                req = urllib.request.Request(REPO_RAW + 'VERSION.txt?t=%d' % time.time(), headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'})
+                name = repo_name()
+                if not name: raise ValueError('GitHub folder not found')
+                req = urllib.request.Request('https://raw.githubusercontent.com/%s/main/VERSION.txt?t=%d' % (name, time.time()), headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'})
                 with urllib.request.urlopen(req, timeout=15) as r: remote = r.read().decode().strip()
                 if remote and remote != version():
-                    req = urllib.request.Request(REPO_ZIP, headers={'User-Agent': 'Mozilla/5.0'})
+                    req = urllib.request.Request('https://codeload.github.com/%s/zip/refs/heads/main' % name, headers={'User-Agent': 'Mozilla/5.0'})
                     with urllib.request.urlopen(req, timeout=60) as r: data = r.read()
                     install_zip(data)
                     os._exit(0)  # launch.sh restarts the helper; the screen reloads itself
@@ -582,4 +600,5 @@ class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = T
 if __name__ == '__main__':
     if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': threading.Thread(target=auto_update_loop, daemon=True).start()
     threading.Thread(target=track_loop, daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(20), repo_name()), daemon=True).start()
     S(('0.0.0.0', 8765), H).serve_forever()

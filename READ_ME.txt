@@ -1,5 +1,5 @@
-KANNER KREATIONS JUMBOTRON - version 5.1
-UPDATES INSTALL THEMSELVES: the Pi checks GitHub (OWNER/jumbotron) every hour, never during a game.
+KANNER KREATIONS JUMBOTRON - version 5.2
+UPDATES INSTALL THEMSELVES: the Pi checks GitHub every hour, never during a game.
 KEYS ON THE PI'S KEYBOARD (while the jumbotron is showing):
   T = test: replays the NYI @ COL game in about 4.5 minutes, with a TV timeout and a power play (tapping the screen 3 times quickly does the same)
   W = preview of the "Islanders win" celebration
