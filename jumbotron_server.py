@@ -643,8 +643,13 @@ class H(http.server.SimpleHTTPRequestHandler):
                 if 'json' in (self.headers.get('Accept') or ''): return self.send_bytes(json.dumps({'error': str(e)}), 'application/json', 400)
                 return self.send_bytes('<html><body style="font-family:Arial;padding:30px;font-size:22px">%s<p><a href="/track">Back</a></p></body></html>' % e, 'text/html; charset=utf-8', 400)
         if path == '/admin/reboot':
-            self.send_bytes(json.dumps({'msg': 'Restarting. The jumbotron comes back in about a minute.'}), 'application/json')
-            threading.Timer(2, lambda: _run(['sudo', 'reboot'])).start(); return
+            # the jumbotron runs in the signed-in desktop, which may restart the Pi without a password; sudo -n is the backup
+            tried = []
+            for cmd in (['systemctl', 'reboot'], ['sudo', '-n', 'reboot'], ['sudo', '-n', 'systemctl', 'reboot']):
+                c, o = _run(cmd, 15); tried.append('%s: %s' % (' '.join(cmd), o or ('ok' if c == 0 else 'failed')))
+                if c == 0:
+                    return self.send_bytes(json.dumps({'msg': 'Restarting. The jumbotron comes back in about a minute.'}), 'application/json')
+            return self.send_bytes(json.dumps({'msg': 'The Pi did not allow the restart.', 'log': tried}), 'application/json')
         if path == '/admin/connect':
             return self.send_bytes(json.dumps(admin_connect()), 'application/json')
         if path == '/cmd/check':
