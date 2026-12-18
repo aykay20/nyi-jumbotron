@@ -451,9 +451,9 @@ def check_run():
     steps = []; out = {'steps': steps}
     try:
         sched = json.loads(fetch(NHL + 'club-schedule-season/NYI/now', 600)[0])
-        done = [g for g in sched.get('games', []) if g.get('gameState') in ('OFF', 'FINAL')]
+        done = [g for g in sched.get('games', []) if g.get('gameState') in ('OFF', 'FINAL') and g.get('gameType') in (2, 3)]  # regular season + playoffs, no preseason
         done.sort(key=lambda g: g.get('startTimeUTC', ''), reverse=True)
-        steps.append({'ok': True, 'txt': 'Reached the NHL schedule (%d finished games)' % len(done)})
+        steps.append({'ok': True, 'txt': 'Reached the NHL schedule (%d games played this season)' % len(done)})
     except Exception as e:
         steps.append({'ok': False, 'txt': 'Could not reach the NHL schedule: %s' % str(e)[:80]}); return out
     goal = None
