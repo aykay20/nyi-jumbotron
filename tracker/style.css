@@ -195,3 +195,8 @@ button[aria-pressed=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}
 .osk button{min-width:84px;font:700 22px Barlow,sans-serif;padding:9px 0;border-radius:7px;border:1px solid #1d3a75;background:#0e2552;color:#fff}
 .osk button.w{min-width:120px}.osk button.w2{min-width:360px}.osk button.ok{background:#f47a2a;border-color:#f47a2a;color:#120800}
 body.oskopen .set .body{padding-bottom:300px}
+
+/* settings: small buttons across the top of a group */
+.set .subtabs{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 6px;padding-bottom:8px;border-bottom:1px solid #1e2a40}
+.set .body .subtabs button{border-radius:16px;font-size:14px;padding:4px 14px;min-height:34px;background:#0e1a30;border-color:#2c4170;color:#c9d2e0}
+.set .body .subtabs button[aria-current=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}

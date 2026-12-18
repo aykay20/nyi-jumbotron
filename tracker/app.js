@@ -887,6 +887,10 @@ async function keySave(k){try{const r=await fetch('/air/key',{method:'POST',head
 /* ---------- settings ---------- */
 let showSet=false,tab='modes',homeMsg='';
 const TABS={follow:'Follow a flight',modes:'Modes',display:'Display',layers:'Map layers',filters:'Filters',radar:'Radar',alerts:'Alerts',cam:'Arrival cam',team:'Islanders plane',watch:'Watch list',logbook:'Logbook',home:'Home spot',about:'About'};
+// the settings side menu: 5 groups; a group with more than one part shows small buttons across the top to pick the part
+const GROUPS=[['follow','Follow a flight',['follow']],['planes','My planes',['watch','team','logbook']],['map','Map & screen',['modes','layers','display','filters','radar']],
+ ['alerts','Alerts',['alerts','cam']],['place','Home spot',['home']],['about','About',['about']]];
+const groupOf=t=>(GROUPS.find(g=>g[2].includes(t))||GROUPS[0]);
 const ch=(key,val,label)=>`<button data-s="${key}" data-v="${val}" aria-pressed="${String(S[key])===String(val)}">${label}</button>`;
 const tg=(key,label)=>`<button data-t="${key}" aria-pressed="${!!S[key]}">${S[key]?'✓ ':''}${label}</button>`;
 const row=(l,inner,help)=>`<div class="row"><span class="lbl">${l}</span>${inner}</div>${help?`<p class="help">${help}</p>`:''}`;
@@ -953,8 +957,8 @@ function setBody(){
    <p style="color:#8d98ab">Status: ${lastOK?'live data '+Math.round((nowMs()-lastOK)/1000)+' seconds ago':'no live data yet'} · ${PL.size} planes in memory.</p></div>`;
   }
 }
-function setHTML(){return `<div class="set" role="dialog" aria-label="Settings"><nav>${Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" aria-current="${tab===k}">${v}</button>`).join('')}<div style="flex:1"></div><button data-act="done" style="background:#f47a2a;border-color:#f47a2a;color:#120800;text-align:center">Done</button></nav>
-   <div class="body"><h3>${TABS[tab]}</h3>${setBody()}</div></div>`}
+function setHTML(){const G=groupOf(tab);return `<div class="set" role="dialog" aria-label="Settings"><nav>${GROUPS.map(([k,v,subs])=>`<button data-tab="${subs.includes(tab)?tab:subs[0]}" aria-current="${G[0]===k}">${v}</button>`).join('')}<div style="flex:1"></div><button data-act="done" style="background:#f47a2a;border-color:#f47a2a;color:#120800;text-align:center">Done</button></nav>
+   <div class="body"><h3>${G[1]}</h3>${G[2].length>1?`<div class="subtabs">${G[2].map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${TABS[k]}</button>`).join('')}</div>`:''}${setBody()}</div></div>`}
 
 /* ---------- home picking ---------- */
 let pickKb=false,pickAddr='',pickMsg='';
