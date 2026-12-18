@@ -206,6 +206,138 @@ def air_logo(q):
     os.replace(path + '.tmp', path)
     return body
 
+# Team plane: NHL Flights (nhlflights.ca), which matches ADS-B flights to the NHL schedule by software
+# (it says matches are sometimes wrong). Open Database License; credit "NHL Flights, from airplanes.live and adsb.lol data".
+TEAMS = os.environ.get('JUMBO_TEAMS', 'https://nhlflights.ca/api/v1/')
+# Logbook: FlightAware AeroAPI with the owner's own key (Personal tier: $5 of free lookups a month, personal use only).
+AEROAPI = os.environ.get('JUMBO_AEROAPI', 'https://aeroapi.flightaware.com/aeroapi/')
+KEYS_FILE = os.path.join(os.path.expanduser('~'), '.jumbotron-keys.json')  # outside the program folder: updates never erase it
+LOG_MONTH_LIMIT = 900  # stay under the 1,000 lookups that $5 buys at $0.005 each
+
+def _keys():
+    try:
+        with open(KEYS_FILE) as f: return json.load(f)
+    except Exception: return {}
+
+def _save_keys(k):
+    tmp = KEYS_FILE + '.tmp'
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f: json.dump(k, f)
+    os.replace(tmp, KEYS_FILE)
+
+def _code(a):
+    """An airport given as text or as {iata, icao, ...}: returns (code shown, city or name)."""
+    if isinstance(a, str): return a.strip().upper()[:4], ''
+    if isinstance(a, dict):
+        c = a.get('iata') or a.get('code_iata') or a.get('iata_code') or a.get('icao') or a.get('code_icao') or a.get('code') or ''
+        return str(c).upper()[:4], str(a.get('city') or a.get('municipality') or a.get('name') or '')[:40]
+    return '', ''
+
+def _plain(d, *names):
+    for n in names:
+        v = d.get(n) if isinstance(d, dict) else None
+        if v not in (None, ''): return v
+    return None
+
+def air_team(q):
+    tri = ''.join(c for c in q.get('t', ['NYI'])[0].upper() if c.isalpha())[:3] or 'NYI'
+    url = TEAMS + 'teams/%s/flights?limit=12' % tri
+    with LOCK:
+        hit = CACHE.get('team:' + tri)
+        if hit and time.time() - hit[0] < 600: return hit[1]
+    body, ct = fetch(url, 60)
+    raw = json.loads(body)
+    rows = raw if isinstance(raw, list) else (raw.get('flights') or raw.get('data') or []) if isinstance(raw, dict) else []
+    out = []
+    for r in rows[:12]:
+        if not isinstance(r, dict) or r.get('positioning') is True: continue
+        o, oc = _code(r.get('origin')); d, dc = _code(r.get('destination'))
+        out.append({'cs': str(_plain(r, 'callsign') or '').strip()[:8], 'reg': str(_plain(r, 'registration') or '')[:10],
+                    'hex': str(_plain(r, 'hex') or '').lower()[:6], 'type': str(_plain(r, 'type') or '')[:6],
+                    'op': str(_plain(r, 'operator') or '')[:40], 'from': o, 'fromCity': oc, 'to': d, 'toCity': dc,
+                    'dep': _plain(r, 'departed', 'firstSeen'), 'arr': _plain(r, 'arrived', 'lastSeen'),
+                    'status': str(_plain(r, 'status') or '')[:12], 'match': str(_plain(r, 'match') or '')[:20]})
+    data = json.dumps({'team': tri, 'flights': out}).encode()
+    with LOCK: CACHE['team:' + tri] = (time.time(), data, 'application/json')
+    return data
+
+def air_hex(q):
+    hexid = ''.join(c for c in q.get('hex', [''])[0].lower() if c in '0123456789abcdef')[:6]
+    if len(hexid) != 6: raise ValueError('bad plane code')
+    key = 'hex:' + hexid
+    with LOCK:
+        hit = CACHE.get(key)
+        if hit and time.time() - hit[0] < 20: return hit[1]
+    code, body = _air_get(ADSBFI + 'v2/hex/' + hexid, 'fi', 1.1)
+    if code != 200: raise ValueError('adsb.fi answered %s' % code)
+    with LOCK: CACHE[key] = (time.time(), body, 'application/json')
+    return body
+
+def air_reg(q):
+    """Where a tail number (like N12345) is right now, from adsb.fi. Empty when it is not flying or not shown."""
+    reg = ''.join(c for c in q.get('r', [''])[0].upper() if c.isalnum() or c == '-')[:10]
+    if len(reg) < 2: raise ValueError('bad tail number')
+    key = 'reg:' + reg
+    with LOCK:
+        hit = CACHE.get(key)
+        if hit and time.time() - hit[0] < 20: return hit[1]
+    code, body = _air_get(ADSBFI + 'v2/registration/' + reg, 'fi', 1.1)
+    if code != 200: raise ValueError('adsb.fi answered %s' % code)
+    with LOCK: CACHE[key] = (time.time(), body, 'application/json')
+    return body
+
+def air_log(q):
+    """The plane's last flights from FlightAware, by tail number (or callsign when the tail is unknown)."""
+    reg = ''.join(c for c in q.get('reg', [''])[0].upper() if c.isalnum() or c == '-')[:10]
+    cs = ''.join(c for c in q.get('cs', [''])[0].upper() if c.isalnum())[:8]
+    k = _keys()
+    if not k.get('aeroapi'): return json.dumps({'nokey': True}).encode()
+    ident, kind = (reg, 'registration') if reg else (cs, 'designator')
+    if not ident: return json.dumps({'flights': []}).encode()
+    ck = 'log:' + ident
+    with LOCK:
+        hit = CACHE.get(ck)
+        if hit and time.time() - hit[0] < 1800: return hit[1]
+    month = time.strftime('%Y-%m')
+    if k.get('month') != month: k['month'], k['used'] = month, 0
+    if k.get('used', 0) >= LOG_MONTH_LIMIT: return json.dumps({'limit': True}).encode()
+    k['used'] = k.get('used', 0) + 1; _save_keys(k)
+    url = AEROAPI + 'flights/' + urllib.parse.quote(ident) + '?ident_type=' + kind
+    req = urllib.request.Request(url, headers={'x-apikey': k['aeroapi'], 'Accept': 'application/json', 'User-Agent': 'KannerKreationsJumbotron/4'})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r: raw = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403): return json.dumps({'badkey': True}).encode()
+        raise ValueError('FlightAware answered %s' % e.code)
+    out = []
+    for f in raw.get('flights') or []:
+        if not isinstance(f, dict) or f.get('cancelled'): continue
+        if not (f.get('actual_off') or f.get('actual_out')): continue  # only flights that really left
+        o, oc = _code(f.get('origin')); d, dc = _code(f.get('destination'))
+        out.append({'cs': f.get('ident_iata') or f.get('ident') or '', 'from': o, 'fromCity': oc, 'to': d, 'toCity': dc,
+                    'dep': f.get('actual_off') or f.get('actual_out'), 'arr': f.get('actual_on') or f.get('actual_in'),
+                    'status': f.get('status') or '', 'diverted': bool(f.get('diverted'))})
+        if len(out) == 5: break
+    data = json.dumps({'flights': out, 'used': k['used'], 'limit_at': LOG_MONTH_LIMIT}).encode()
+    with LOCK: CACHE[ck] = (time.time(), data, 'application/json')
+    return data
+
+PRIVATE_DIR = os.path.join(os.path.expanduser('~'), 'jumbotron-private')  # the owner's own photos: never in the program folder, GitHub or updates
+
+def air_mine(q):
+    """A photo the owner put on the Pi himself, named after the tail number, like ~/jumbotron-private/N12345.jpg"""
+    reg = ''.join(c for c in q.get('reg', [''])[0].upper() if c.isalnum() or c == '-')[:10]
+    if not reg or not os.path.isdir(PRIVATE_DIR): raise FileNotFoundError
+    for name in os.listdir(PRIVATE_DIR):
+        base, ext = os.path.splitext(name)
+        if base.upper() == reg and ext.lower() in ('.jpg', '.jpeg', '.png', '.webp'):
+            with open(os.path.join(PRIVATE_DIR, name), 'rb') as f:
+                return f.read(), {'.png': 'image/png', '.webp': 'image/webp'}.get(ext.lower(), 'image/jpeg')
+    raise FileNotFoundError
+
+def air_key_status():
+    k = _keys(); month = time.strftime('%Y-%m')
+    return json.dumps({'set': bool(k.get('aeroapi')), 'used': k.get('used', 0) if k.get('month') == month else 0, 'limit_at': LOG_MONTH_LIMIT}).encode()
+
 try:
     sys.path.insert(0, HERE); import leds as LEDS
 except Exception:
@@ -606,6 +738,10 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=s>Updates also install by themselves within an hour. This is for when you don't want to wait.</div></div>
 <div class=sec><h2>Goal video + 3D replay check</h2><button onclick="chk()">Run the check</button><button class=b2 onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div>
 <div class=sec><h2>Follow a flight</h2><input type=text id=fl placeholder="B6 123"> <button onclick="fol()">Follow</button><button class=b2 onclick="unf()">Stop following</button><div class=o id=f></div></div>
+<div class=sec><h2>Watch-list photo (private)</h2><div class=s>Shown on the card when that plane flies. It stays on this Pi only: never on GitHub, never in updates.</div>
+<input type=text id=preg placeholder="Tail number, like N12345"> <input type=file id=pimg accept="image/*"> <button onclick="pup()">Save photo</button><div class=o id=pp></div></div>
+<div class=sec><h2>FlightAware key (logbook)</h2><div class=s>For a plane's last flights. Lookups stop at 900 a month so they stay inside FlightAware's free amount.</div>
+<input type=text id=fak placeholder="Paste the key" style="text-transform:none;width:320px"> <button onclick="fkey()">Save key</button><button class=b2 onclick="fkey(true)">Remove key</button><div class=o id=fk></div></div>
 <div class=sec><h2>The Pi</h2><button onclick="if(confirm('Restart the jumbotron now? The screen goes dark for about a minute.'))post('/admin/reboot','p')">Restart</button>
 <button class=b2 onclick="post('/admin/connect','p')">Set up remote access</button><button class=b2 onclick="get('/admin/status','p')">Remote access status</button><div class=o id=p></div></div>
 <p class=s><a href="/auth/logout">Sign out of this device</a></p>
@@ -617,6 +753,9 @@ async function upd(){const f=$('zip').files[0];if(!f){show('u','Pick the zip fil
 async function chk(){show('k','Checking… about 10 seconds');try{const j=await (await fetch('/check/run')).json();show('k',(j.steps||[]).map(s=>(s.ok?'✅ ':'❌ ')+s.txt).join('\\n')+(j.ppt?'\\n\\n<a href="/check/replay">Download the 3D replay data</a>':''))}catch(e){show('k','No answer.')}}
 async function fol(){const q=$('fl').value;try{const r=await fetch('/track/set',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'q='+encodeURIComponent(q)});const j=await r.json();show('f',r.ok?'Following '+j.q+'.':j.error)}catch(e){show('f','No answer.')}}
 async function unf(){await fetch('/track/clear',{method:'POST',headers:{'Accept':'application/json'}});show('f','Stopped.')}
+async function pup(){const f=$('pimg').files[0],r=$('preg').value.trim();if(!f||!r){show('pp','Type the tail number and pick the photo.');return}show('pp','Saving…');
+ try{const x=await fetch('/hub/private?reg='+encodeURIComponent(r),{method:'POST',body:f});show('pp',x.ok?'Saved on the Pi as '+r.toUpperCase()+'.':'Did not work: '+await x.text())}catch(e){show('pp','No answer.')}}
+async function fkey(rm){show('fk','Saving…');try{const x=await fetch('/hub/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:rm?'':$('fak').value})});const j=await x.json();$('fak').value='';show('fk',j.set?'Key saved. Lookups this month: '+(j.used||0)+' of '+(j.limit_at||900)+'.':'No key saved.')}catch(e){show('fk','No answer.')}}
 async function post(u,i){show(i,'Working…');try{const j=await (await fetch(u,{method:'POST'})).json();show(i,(j.msg||'')+(j.url?'\\n\\n<a target=_blank href="'+j.url+'">'+j.url+'</a>':'')+(j.log?'\\n'+j.log.join('\\n'):''))}catch(e){show(i,'Sent. If the Pi is restarting, this page stops answering for a minute.')}}
 async function get(u,i){show(i,'Checking…');try{const j=await (await fetch(u)).json();show(i,j.msg)}catch(e){show(i,'No answer.')}}
 </script></body></html>"""
@@ -716,8 +855,16 @@ class H(http.server.SimpleHTTPRequestHandler):
                         self.send_response(200); self.send_header('Content-Type', ct); self.send_header('Cache-Control', 'max-age=2592000')
                         self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
                     if p.path == '/air/geo': return self.send_bytes(air_geo(q), 'application/json')
+                    if p.path == '/air/team': return self.send_bytes(air_team(q), 'application/json')
+                    if p.path == '/air/hex': return self.send_bytes(air_hex(q), 'application/json')
+                    if p.path == '/air/reg': return self.send_bytes(air_reg(q), 'application/json')
+                    if p.path == '/air/log': return self.send_bytes(air_log(q), 'application/json')
+                    if p.path == '/air/key': return self.send_bytes(air_key_status(), 'application/json')
+                    if p.path == '/air/mine': body, ct = air_mine(q); return self.send_bytes(body, ct)
                 except PermissionError:
                     return self.send_bytes(b'no', 'text/plain', 403)
+                except FileNotFoundError:
+                    return self.send_bytes(b'none', 'text/plain', 404)
                 return self.send_bytes(b'no', 'text/plain', 404)
             if p.path == '/clip':
                 vid = ''.join(ch for ch in urllib.parse.parse_qs(p.query).get('id', [''])[0] if ch.isdigit())
@@ -731,6 +878,20 @@ class H(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == '/air/key' and self.local_only():  # the logbook key, typed on the Pi itself
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                key = json.loads(self.rfile.read(min(n, 4096)) or b'{}').get('key', '')
+                key = ''.join(c for c in str(key) if c.isalnum() or c in '-_')[:128]
+                k = _keys()
+                if key: k['aeroapi'] = key
+                else: k.pop('aeroapi', None)
+                _save_keys(k)
+                with LOCK:
+                    for ck in [c for c in CACHE if str(c).startswith('log:')]: CACHE.pop(ck, None)
+                return self.send_bytes(air_key_status(), 'application/json')
+            except Exception as e:
+                return self.send_bytes(str(e), 'text/plain', 400)
         if path in ('/auth/set', '/auth/login'):
             n = int(self.headers.get('Content-Length') or 0); form = urllib.parse.parse_qs(self.rfile.read(min(n, 2000)).decode('utf-8', 'replace'))
             code = form.get('code', [''])[0]; a = _auth()
@@ -773,6 +934,32 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_bytes(json.dumps({'msg': 'The Pi did not allow the restart.', 'log': tried}), 'application/json')
         if path == '/admin/connect':
             return self.send_bytes(json.dumps(admin_connect()), 'application/json')
+        if path == '/hub/key':
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                key = json.loads(self.rfile.read(min(n, 4096)) or b'{}').get('key', '')
+                key = ''.join(c for c in str(key) if c.isalnum() or c in '-_')[:128]
+                k = _keys()
+                if key: k['aeroapi'] = key
+                else: k.pop('aeroapi', None)
+                _save_keys(k)
+                with LOCK:
+                    for ck in [c for c in CACHE if str(c).startswith('log:')]: CACHE.pop(ck, None)
+                return self.send_bytes(air_key_status(), 'application/json')
+            except Exception as e:
+                return self.send_bytes(str(e), 'text/plain', 400)
+        if path == '/hub/private':
+            reg = ''.join(c for c in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('reg', [''])[0].upper() if c.isalnum() or c == '-')[:10]
+            n = int(self.headers.get('Content-Length') or 0)
+            if not reg or n <= 0 or n > 15 * 1024 * 1024: return self.send_bytes('Pick a photo under 15 MB and type the tail number.', 'text/plain', 400)
+            data = self.rfile.read(n)
+            ext = '.png' if data[:8] == b'\x89PNG\r\n\x1a\n' else '.webp' if data[8:12] == b'WEBP' else '.jpg' if data[:3] == b'\xff\xd8\xff' else ''
+            if not ext: return self.send_bytes('That is not a JPG, PNG or WEBP photo.', 'text/plain', 400)
+            os.makedirs(PRIVATE_DIR, exist_ok=True)
+            for name in os.listdir(PRIVATE_DIR):
+                if os.path.splitext(name)[0].upper() == reg: os.remove(os.path.join(PRIVATE_DIR, name))
+            with open(os.path.join(PRIVATE_DIR, reg + ext), 'wb') as f: f.write(data)
+            return self.send_bytes('ok', 'text/plain')
         if path.startswith('/cmd/'):
             c = path[5:]
             if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off'): return self.send_bytes('no', 'text/plain', 404)

@@ -15,7 +15,8 @@ const nowMs=()=>TESTING&&window.__now?window.__now:Date.now();
 const DEF={mode:'table',style:'broadcast',skin:'broadcast',dur:7000,units:'everyday',icao:false,clock24:false,
  rings:true,rwy:true,trails:true,vec:false,altcol:false,blocks:false,airports:true,tags:true,
  filter:'all',heavy:false,hidePvt:false,ground:false,sweep:4.8,glow:'normal',
- alRare:true,alEmerg:true,alLook:true,chime:true,led:'red',radius:15,dim:true};
+ alRare:true,alEmerg:true,alLook:true,chime:true,led:'red',radius:15,dim:true,
+ cam:true,camMi:0.5,camAlt:5000,team:true,teamAl:true,watch:window.FT_DEMO_WATCH||[],watchAl:true};
 function load(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 const S=Object.assign({},DEF,load('ft.cfg',{}));
@@ -25,7 +26,7 @@ const JFK={lat:40.6413,lon:-73.7781};
 const home=()=>HOME||JFK;
 
 /* ---------- reference data ---------- */
-let AIRLINES=[],AL_ICAO={},AIRPORTS=[];
+let AIRLINES=[],AL_ICAO={},AIRPORTS=[],AIRPORTS2=[];
 const RWY=[ // JFK runway ends (OurAirports, public domain): name, lat, lon, landing heading (true)
  ['04L',40.622002,-73.785599,31],['22R',40.650509,-73.763322,211],['04R',40.6254,-73.7703,30.6],['22L',40.6452,-73.7549,210.6],
  ['13L',40.657799,-73.790199,121],['31R',40.6437,-73.7593,301],['13R',40.648399,-73.816704,121],['31L',40.627899,-73.771599,301]];
@@ -71,10 +72,10 @@ const ROUTE={};              // callsign -> {t, flightroute}
 let lastOK=0,fails=0,lastArea=null;
 function pos(p){ // where the plane is now, moved forward from its last report
   if(p.ground||!p.gs)return{lat:p.lat,lon:p.lon};
-  const dt=Math.min(30,Math.max(0,(nowMs()-p.at)/1000));
+  const dt=Math.min(p.test?600:30,Math.max(0,(nowMs()-p.at)/1000));
   return travel(p,p.trk,p.gs*1.15078*dt/3600);
 }
-function ingest(j,area){
+function ingest(j,area,only){
   const list=(j&&(j.ac||j.aircraft))||[],t=nowMs(),seenNow=new Set();
   for(const a of list){
     if(a.lat==null||a.lon==null)continue;
@@ -96,8 +97,9 @@ function ingest(j,area){
     if(p.lat!=null&&(Math.abs(p.lat-a.lat)>1e-4||Math.abs(p.lon-a.lon)>1e-4)){p.trail.push([p.lat,p.lon]);if(p.trail.length>12)p.trail.shift()}
     p.lat=+a.lat;p.lon=+a.lon;p.at=at;p.seen=t;
   }
+  if(only)return;
   for(const [hex,p] of PL){
-    if(p.test)continue;
+    if(p.test||(p.pin&&t-p.seen<180000))continue; // team plane and watch list planes stay even when far away
     const inArea=area&&miles(area,p)<=area.mi;
     if(t-p.seen>(inArea?45000:20000)&&!seenNow.has(hex))PL.delete(hex);
   }
@@ -118,12 +120,12 @@ async function poll(){
 }
 
 /* ---------- plane facts lookups (adsbdb), one at a time ---------- */
-const queue=[],queued=new Set();let busy=false;
+const queue=[],queued=new Set(),FAIL={};let busy=false;
 function want(p,urgent){
   if(!p||p.test||p.tisb)return;
   const i=INFO[p.hex],r=p.cs&&ROUTE[p.cs];
   const fresh=i&&nowMs()-i.t<7*864e5&&(!p.cs||(r&&nowMs()-r.t<6*36e5));
-  if(fresh||queued.has(p.hex))return;
+  if(fresh||queued.has(p.hex)||nowMs()-(FAIL[p.hex]||0)<10*60e3)return; // a lookup that failed waits 10 minutes
   queued.add(p.hex);urgent?queue.unshift(p.hex):queue.push(p.hex);pump();
 }
 async function pump(){
@@ -131,8 +133,8 @@ async function pump(){
   const hex=queue.shift();queued.delete(hex);const p=PL.get(hex);
   try{
     if(p){const r=await fetch(`/air/info?hex=${hex}&cs=${encodeURIComponent(p.cs||'')}`);
-      if(r.ok){const j=await r.json();INFO[hex]={t:nowMs(),aircraft:j.aircraft||null,ps:j.ps||null};if(p.cs)ROUTE[p.cs]={t:nowMs(),flightroute:j.flightroute||null};trimInfo();save('ft.info',INFO);afterInfo(p)}}
-  }catch(e){}
+      if(r.ok){const j=await r.json();INFO[hex]={t:nowMs(),aircraft:j.aircraft||null,ps:j.ps||null};if(p.cs)ROUTE[p.cs]={t:nowMs(),flightroute:j.flightroute||null};trimInfo();save('ft.info',INFO);afterInfo(p)}else FAIL[hex]=nowMs()}
+  }catch(e){FAIL[hex]=nowMs()}
   setTimeout(()=>{busy=false;pump()},1100);
 }
 function trimInfo(){const k=Object.keys(INFO);if(k.length>1500)k.sort((a,b)=>INFO[a].t-INFO[b].t).slice(0,300).forEach(x=>delete INFO[x])}
@@ -158,6 +160,8 @@ function facts(p){
   else if(pre&&!p.mil)fn=p.cs.slice(3);
   const code=iata||(cat&&cat.icao)||(p.mil?'MIL':pvt?'PVT':pre||'?');
   let o=ar&&ar.origin,d=ar&&ar.destination;
+  if(!o&&!d&&!p.test){const tf=TEAM.flights.find(x=>x.hex===p.hex&&x.status==='airborne'),A=tf&&aptInfo(tf.from),B=tf&&aptInfo(tf.to); // the team plane's route comes from its team flight
+    if(A&&B){o={iata_code:A[0],icao_code:A[1],latitude:A[2],longitude:A[3],municipality:A[4]};d={iata_code:B[0],icao_code:B[1],latitude:B[2],longitude:B[3],municipality:B[4]}}}
   if(o&&d&&o.latitude!=null&&d.latitude!=null&&!p.test){ // routes come from schedules: drop one that doesn't fit where the plane really is
     const O={lat:o.latitude,lon:o.longitude},D={lat:d.latitude,lon:d.longitude},Q={lat:p.lat,lon:p.lon};
     if(miles(O,Q)+miles(Q,D)>miles(O,D)*1.3+150){o=null;d=null}}
@@ -182,6 +186,7 @@ function facts(p){
   return{p,hex:p.hex,al,code,fn,cs:p.cs||p.r||p.hex.toUpperCase(),cat,pvt,mil:p.mil,heavy,rare,o,d,from:ap(o),to:ap(d),fc:city(o),tc:city(d),
    type,icaoType,tail:(ac&&ac.registration)||p.r||'',photo:ac&&(ac.url_photo||ac.url_photo_thumbnail)||'',ps:(()=>{const I=INFO[p.hex];return I&&I.ps&&nowMs()-I.t<24*3600e3?I.ps:null})(),
    alt:p.alt,gs:p.gs,hdg:p.trk,vr:p.vr,sq:p.sq,dist,pos:P,prog,tripTxt,status,ground:p.ground,color,emerg:status.startsWith('Emergency')||/^7[567]00$/.test(p.sq),
+   team:isTeam(p.hex),watch:watchOf(p),
    name:pvt?'Private plane':p.mil&&!fn?(al==='Military'?'Military ':al+' ')+(p.cs||''):al+(fn?' '+fn:'')};
 }
 
@@ -215,10 +220,12 @@ function drawnPlane(f,w,h){return `<svg width="${w}" height="${h}" viewBox="0 0 
  <path d="M30 50 L8 6 L34 6 L66 48 Z" fill="${esc(f.color)}"/><path d="M120 66 L150 100 L176 100 L162 66Z" fill="#d9dee5"/><rect x="134" y="78" width="40" height="16" rx="8" fill="#9aa5b4"/>
  <path d="M40 66 L270 66" stroke="${esc(f.color)}" stroke-width="3"/></g></svg>`}
 function photoHTML(f,w,h,cap){
-  if(f.ps){const by=f.ps.by?esc(f.ps.by):'unknown';  // Planespotters: photographer named next to the photo, photo is a plain link to its page
+  if(f.ps&&!f.watch){const by=f.ps.by?esc(f.ps.by):'unknown';  // Planespotters: photographer named next to the photo, photo is a plain link to its page
    return `<div class="photo" style="width:${w}px;flex:none"><a href="${esc(f.ps.link)}" class="pslink"><img src="${esc(f.ps.src)}" width="${w}" height="${h}" style="object-fit:cover" alt="Photo of ${esc(f.tail||'the plane')} by ${by}" data-fb="${esc(encodeURIComponent(drawnPlane(f,w,h)))}"></a>${cap?`<div style="font-size:12px;color:#b9c6e4;margin-top:5px;line-height:1.3">Photo: ${by} · Planespotters.net</div>`:''}</div>`;}
   const credit=f.photo?`Photo: airport-data.com${f.tail?' · '+esc(f.tail):''}`:'No photo of this plane yet';
-  const img=f.photo?`<img src="/air/photo?u=${encodeURIComponent(f.photo)}&t=${encodeURIComponent(f.tail||f.hex)}" width="${w}" height="${h}" alt="Photo of ${esc(f.tail||'the plane')}" data-fb="${esc(encodeURIComponent(drawnPlane(f,w,h)))}">`:drawnPlane(f,w,h);
+  let img=f.photo?`<img src="/air/photo?u=${encodeURIComponent(f.photo)}&t=${encodeURIComponent(f.tail||f.hex)}" width="${w}" height="${h}" alt="Photo of ${esc(f.tail||'the plane')}" data-fb="${esc(encodeURIComponent(drawnPlane(f,w,h)))}">`:drawnPlane(f,w,h);
+  // a watch-list plane can have the owner's own photo, kept only on this Pi (~/jumbotron-private/TAIL.jpg)
+  if(f.watch)img=`<img src="${window.FT_MINE?window.FT_MINE(f.watch.reg):'/air/mine?reg='+encodeURIComponent(f.watch.reg)}" width="${w}" height="${h}" style="object-fit:cover" alt="Photo of ${esc(f.watch.name||f.watch.reg)}" data-fb="${esc(encodeURIComponent(img))}">`;
   return `<div class="photo" style="width:${w}px;flex:none">${img}${cap?`<div style="font-size:12px;color:#b9c6e4;margin-top:5px;line-height:1.3">${credit}</div>`:''}</div>`;
 }
 document.addEventListener('error',e=>{const t=e.target;if(t&&t.tagName==='IMG'&&t.dataset.fb){const fb=decodeURIComponent(t.dataset.fb);const box=t.closest('.logo,.photo');if(box&&box.classList.contains('logo'))box.outerHTML=fb;else t.outerHTML=fb}},true);
@@ -382,10 +389,10 @@ function drawAirports(){
 function planeIcon(f,isSel){
   if(S.skin==='radar')return{key:'r'+(isSel?1:0),html:`<button class="rpb" aria-label="${esc(f.name)}"></button>`};
   const c=isSel?'#f47a2a':S.altcol?altColor(f.alt):f.emerg?'#ff3b3b':'#fff';
-  const top=f.fn?esc(f.code+' '+f.fn):esc(f.cs);
+  const top=(f.team?'🏒 ISLANDERS · ':f.watch?'★ '+esc(f.watch.name||f.watch.reg)+' · ':'')+(f.fn?esc(f.code+' '+f.fn):esc(f.cs));
   const sub=f.from?`${esc(f.from)} → ${esc(f.to)}`:esc(f.p.t||f.type);
   const atc=S.blocks?`<span class="atc">${String(Math.round(f.alt/100)).padStart(3,'0')} ${String(Math.round(f.gs)).padStart(3,'0')} ${f.vr>250?'↑':f.vr<-250?'↓':'='} ${esc(f.sq)}</span>`:'';
-  const html=`<button class="pbtn${isSel?' sel':''}" aria-label="${esc(f.name)}${f.from?', '+esc(f.from)+' to '+esc(f.to):''}">${arrowSvg(f.hdg,c,30)}<span class="tag"><b>${top}</b><span>${sub}</span>${atc}</span></button>`;
+  const html=`<button class="pbtn${isSel?' sel':''}${f.team?' team':''}${f.watch?' watch':''}" aria-label="${esc(f.name)}${f.from?', '+esc(f.from)+' to '+esc(f.to):''}">${arrowSvg(f.hdg,c,30)}<span class="tag"><b>${top}</b><span>${sub}</span>${atc}</span></button>`;
   return{key:html,html};
 }
 const MAXMK=150;
@@ -424,24 +431,25 @@ function clearMarkers(){for(const m of MK.values())MAP.removeLayer(m);MK.clear()
 function panel(f){
   const r=S.skin==='radar';
   return `<div class="panel ${r?'r':'b'}"><button class="close" data-act="close" aria-label="Close facts">✕</button>
-   <div style="display:flex;gap:12px;align-items:center;padding-right:48px">${r?'':logoHTML(f,56)}<div style="min-width:0"><div style="font-size:12px;letter-spacing:2px;font-weight:700;color:${f.emerg?'#ff5a5a':r?'#2a9a60':'#f47a2a'}">${esc(f.status.toUpperCase())}</div><div style="font-family:${r?"'JetBrains Mono'":"'Barlow Condensed'"};font-weight:800;font-size:${r?21:28}px;line-height:1.05;text-transform:uppercase">${esc(f.name)}</div></div></div>
+   <div style="display:flex;gap:12px;align-items:center;padding-right:48px">${r?'':logoHTML(f,56)}<div style="min-width:0">${f.team?'<div class="tbadge">🏒 ISLANDERS TEAM PLANE</div>':''}${f.watch?'<div class="wbadge">★ WATCH LIST · '+esc(f.watch.name||f.watch.reg)+'</div>':''}<div style="font-size:12px;letter-spacing:2px;font-weight:700;color:${f.emerg?'#ff5a5a':r?'#2a9a60':'#f47a2a'}">${esc(f.status.toUpperCase())}</div><div style="font-family:${r?"'JetBrains Mono'":"'Barlow Condensed'"};font-weight:800;font-size:${r?21:28}px;line-height:1.05;text-transform:uppercase">${esc(f.name)}</div></div></div>
    ${r?'':photoHTML(f,316,124,false)}
    <div><div style="font-family:${r?"'JetBrains Mono'":"'Barlow Condensed'"};font-weight:800;font-size:${r?32:42}px;line-height:1">${f.from?esc(f.from)+' → '+esc(f.to):'Route not listed'}</div><div style="font-size:14px;opacity:.8">${f.fc?esc(f.fc)+' to '+esc(f.tc)+' · ':''}${esc(f.type)}</div></div>
    ${f.prog!=null?`<div><div style="height:6px;background:${r?'#11402a':'#1d3a75'};border-radius:3px"><div style="width:${f.prog}%;height:6px;background:${r?'#3dff8a':'#f47a2a'};border-radius:3px"></div></div><div style="font-size:12px;opacity:.7;margin-top:3px">${esc(f.tripTxt)}</div></div>`:''}
    <div class="stat">${[['HEIGHT',f.ground?'On the ground':U.alt(f.alt)],['SPEED',U.spd(f.gs)],['FROM HOUSE',U.dist(f.dist)],['HEADING',dir(f.hdg)+' '+String(Math.round(f.hdg)).padStart(3,'0')+'°'],[vtxt(f.vr).toUpperCase(),U.vr(f.vr)],['CALLSIGN',f.cs||'none'],['SQUAWK',f.sq||'none'],['TAIL / HEX',(f.tail||'?')+' · '+f.hex.toUpperCase()]].map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join('')}</div>
-   ${r?'':`<div style="font-size:11px;opacity:.6;margin-top:auto">${f.photo?'Photo: airport-data.com · ':''}Facts: adsbdb.com · live: adsb.fi</div>`}
+   <button class="sbtn logbtn" data-act="log">📖 Logbook · last 5 flights</button>
+   ${r?'':`<div style="font-size:11px;opacity:.6">${f.photo?'Photo: airport-data.com · ':''}Facts: adsbdb.com · live: adsb.fi</div>`}
   </div>`;
 }
 function renderMapUI(){
   const r=S.skin==='radar',p=sel&&PL.get(sel),f=p?facts(p):null;
-  if(sel&&!p)sel=null;
+  if(sel&&!p)sel=null;if(logFor&&logFor!==sel)logFor=null;
   const count=mapPlanes().length;
   const far=lastArea&&HOME&&miles(lastArea,home())>S.radius*3;
   view.innerHTML=`<div class="mapui">
     ${r?`<div style="position:absolute;left:16px;top:14px;font-family:'JetBrains Mono';color:#3dff8a;font-size:13px;letter-spacing:2px;line-height:1.6;text-shadow:0 0 6px #000">APPROACH RADAR · ${HOME?'HOME':'JFK'}<br><span style="color:#2a9a60">${count} CONTACTS · SWEEP ${S.sweep}s · ${clock()}</span></div>`
       :`<div class="bug"><span style="background:#f47a2a">LIVE</span><span style="background:#fff;color:#071634">AIRSPACE · ${count} PLANES</span><span style="background:#071634">${clock()}</span></div>`}
     ${S.altcol&&!r?`<div class="legend"><span><i style="background:#ff5a3d"></i>Under ${U.alt(3000)}</span><span><i style="background:#ffc53d"></i>${U.alt(3000)}–${U.alt(10000)}</span><span><i style="background:#5be37d"></i>${U.alt(10000)}–${U.alt(20000)}</span><span><i style="background:#5ec8ff"></i>Over ${U.alt(20000)}</span></div>`:''}
-    ${f?panel(f):btns(`${far||!HOME?'':''}<button class="sbtn" data-act="home">⌂ House</button><button class="sbtn" data-act="table">▣ Cards</button>`)+(MAP&&MAP.getZoom()<5.5?`<div class="hint" style="left:70px">Showing planes within 250 nm of the middle of the map. Zoom in for more.</div>`:`<div class="hint" style="left:70px;${r?"background:#020a06;border-color:#3dff8a;color:#3dff8a;font-family:'JetBrains Mono';font-size:13px":''}">${r?'TAP A CONTACT FOR DETAILS':'Tap a plane for its facts · drag to explore the world'}</div>`)}
+    ${f?(logFor===f.hex?logPanel(f):panel(f)):btns(`${far||!HOME?'':''}<button class="sbtn" data-act="home">⌂ House</button><button class="sbtn" data-act="table">▣ Cards</button>`)+(MAP&&MAP.getZoom()<5.5?`<div class="hint" style="left:70px">Showing planes within 250 nm of the middle of the map. Zoom in for more.</div>`:`<div class="hint" style="left:70px;${r?"background:#020a06;border-color:#3dff8a;color:#3dff8a;font-family:'JetBrains Mono';font-size:13px":''}">${r?'TAP A CONTACT FOR DETAILS':'Tap a plane for its facts · drag to explore the world'}</div>`)}
   </div>`;
   view.classList.add('passthru');wire();
 }
@@ -618,33 +626,36 @@ function checkAlerts(){
     const kind=alertKind(f);
     if(kind&&!ALERTED[p.hex]){ALERTED[p.hex]=d;save('ft.alerted',ALERTED);want(p,true);alertQ.push([p.hex,kind])}
   }
-  if(!alertOn&&!showSet&&!picking&&alertQ.length&&nowMs()-lastTouch>45000){ /* never interrupt someone who is using the screen */const [hex,kind]=alertQ.shift();const p=PL.get(hex);if(p)showAlert(p,kind)}
+  if(!alertOn&&!showSet&&!picking&&alertQ.length&&(nowMs()-lastTouch>45000||(alertQ[0][2]&&alertQ[0][2].now))){ /* never interrupt someone using the screen, except for the watch list */const [hex,kind,opt]=alertQ.shift();const p=PL.get(hex);if(p)showAlert(p,kind,opt)}
 }
 function toast(t){scr.querySelectorAll('.toast').forEach(x=>x.remove());const el=document.createElement('div');el.className='toast';el.textContent=t;scr.appendChild(el);setTimeout(()=>el.remove(),6000)}
 let AC=null;
 function chime(){if(!S.chime||isNight())return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const t=AC.currentTime;
   [[880,0],[660,.28],[880,.56],[660,.84]].forEach(([fq,s])=>{const o=AC.createOscillator(),g=AC.createGain();o.type='square';o.frequency.value=fq;g.gain.setValueAtTime(0,t+s);g.gain.linearRampToValueAtTime(.12,t+s+.02);g.gain.exponentialRampToValueAtTime(.001,t+s+.25);o.connect(g).connect(AC.destination);o.start(t+s);o.stop(t+s+.3)})}catch(e){}}
 const LEDC={red:'ff0000',gold:'ffc93c',blue:'3da5ff',rainbow:'000000'};
-function showAlert(p,kind){
-  const f=facts(p);
+function showAlert(p,kind,opt){
+  opt=opt||{};const f=facts(p);
   const led={gold:'#ffc93c',red:'#ff1f1f',blue:'#3da5ff',rainbow:'linear-gradient(90deg,#ff3d3d,#ffc93c,#5be37d,#3da5ff,#b06bff)'}[S.led]||'#ff1f1f';
   const glowc=S.led==='rainbow'?'#ff1f1f':led;
   alertOn=true;clearTimeout(timer);
-  if(KIOSK||!TESTING)fetch('/led?fx=alert&c='+(LEDC[S.led]||'ff0000')).catch(()=>{});
+  if(KIOSK||!TESTING)fetch('/led?fx=alert&c='+(opt.led||LEDC[S.led]||'ff0000')).catch(()=>{});
   chime();
-  const ov=document.createElement('div');ov.className='alertov';
-  const big=f.mil||f.rare?f.type:f.name;
+  const ov=document.createElement('div');ov.className='alertov'+(opt.cls?' '+opt.cls:'');
+  const big=opt.big||(f.mil||f.rare?f.type:f.name);
   ov.innerHTML=`<div class="led" style="top:0;background:${led};box-shadow:0 0 40px 12px ${glowc}aa"></div><div class="led" style="bottom:0;background:${led};box-shadow:0 0 40px 12px ${glowc}aa"></div>
-   <div style="background:#ff2a2a;color:#fff;padding:8px 18px;border-radius:999px;font-weight:800;letter-spacing:2px">${esc(kind)}</div>
+   ${f.watch?`<img src="${window.FT_MINE?window.FT_MINE(f.watch.reg):'/air/mine?reg='+encodeURIComponent(f.watch.reg)}" alt="" style="max-height:190px;max-width:340px;border-radius:10px;border:3px solid #fff;box-shadow:0 0 30px rgba(0,0,0,.6)" onerror="this.remove()">`:''}
+   <div style="background:${opt.pill||'#ff2a2a'};color:#fff;padding:8px 18px;border-radius:999px;font-weight:800;letter-spacing:2px">${esc(kind)}</div>
    <div style="font-family:'Barlow Condensed';font-weight:800;font-size:${big.length>22?64:88}px;line-height:1;text-transform:uppercase">${esc(big)}</div>
    <div style="font-size:24px;font-weight:600;color:#ff8a8a">${esc(f.al)}${f.cs?' · callsign '+esc(f.cs):''}${f.emerg?' · squawk '+esc(f.sq):''}</div>
-   <div style="font-size:20px;color:#f1d6d6">${f.ground?'On the ground':U.alt(f.alt)} · ${U.spd(f.gs)} · look ${dir(bearing(home(),f.pos)).toLowerCase()}</div>
+   <div style="font-size:20px;color:#f1d6d6">${f.ground?'On the ground':U.alt(f.alt)} · ${U.spd(f.gs)} · ${f.dist>30?'near '+esc(nearCity(f.pos))+(f.to?' · going to '+esc(f.tc||f.to):''):'look '+dir(bearing(home(),f.pos)).toLowerCase()}</div>
    <div style="font-size:15px;color:#f1d6d6;margin-top:10px">Full facts card coming up…</div><button style="margin-top:6px;background:#fff;color:#3a0508;border-color:#fff">Show me now</button>`;
   scr.appendChild(ov);
-  const close=()=>{if(!ov.isConnected)return;ov.remove();alertOn=false;showSet=false;
-    if(S.mode!=='table'&&!alertBack)alertBack=S.mode;S.mode='table';sel=null;pinned=p.hex;forceBroadcast=true;const L=cyc();idx=Math.max(0,L.indexOf(p));render();
-    clearTimeout(alertTimer);alertTimer=setTimeout(()=>{forceBroadcast=false;if(alertOn)return;if(alertBack&&S.mode==='table'){S.mode=alertBack;alertBack=null;pinned=null;render();if(S.mode==='map')fitHome()}if(alertQ.length)checkAlerts()},S.dur*2)};
-  ov.querySelector('button').onclick=close;setTimeout(close,6000);
+  const close=()=>{if(!ov.isConnected)return;ov.remove();alertOn=false;showSet=false;pinCard(p)};
+  ov.querySelector('button').onclick=close;setTimeout(close,opt.ms||6000);
+}
+function pinCard(p){ // after an alert: the plane's full card first, then back to what was on the screen
+  if(S.mode!=='table'&&!alertBack)alertBack=S.mode;S.mode='table';sel=null;pinned=p.hex;forceBroadcast=true;const L=cyc();idx=Math.max(0,L.indexOf(p));render();
+  clearTimeout(alertTimer);alertTimer=setTimeout(()=>{forceBroadcast=false;if(alertOn)return;if(alertBack&&S.mode==='table'){S.mode=alertBack;alertBack=null;pinned=null;render();if(S.mode==='map')fitHome()}if(alertQ.length)checkAlerts()},S.dur*2);
 }
 function testAlert(){
   const h=home(),P=travel(h,200,3);
@@ -655,9 +666,222 @@ function testAlert(){
   showSet=false;render();showAlert(p,'TEST: RARE PLANE NEAR THE HOUSE');
 }
 
+/* ---------- airports by code, and the nearest town ---------- */
+let APT_BY=null;
+function aptInfo(code){ // 'KDEN' or 'DEN' -> [iata, icao, lat, lon, city]
+  if(!APT_BY&&AIRPORTS.length){APT_BY={};for(const a of [...AIRPORTS2,...AIRPORTS]){if(a[0])APT_BY[a[0]]=a;if(a[1])APT_BY[a[1]]=a}}
+  if(!APT_BY)return null;
+  return code?APT_BY[String(code).toUpperCase()]||null:null;
+}
+function showCode(code){const a=aptInfo(code);if(!a)return(!S.icao&&/^K[A-Z]{3}$/.test(code||'')?code.slice(1):code)||'?';return S.icao?(a[1]||a[0]):(a[0]||a[1])}
+const cityOf=code=>{const a=aptInfo(code);return a?a[4]:''};
+function nearCity(P){let b=null,bd=1e9;for(const a of [...AIRPORTS,...AIRPORTS2]){const d=miles(P,{lat:a[2],lon:a[3]});if(d<bd){bd=d;b=a}}return b?(bd<15?b[4]:b[4]+' ('+U.dist(bd)+' away)'):'the middle of nowhere'}
+const when=iso=>{const t=Date.parse(iso);return isNaN(t)?null:t};
+const day=t=>new Date(t).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+const dur=(a,b)=>{const m=Math.round((b-a)/60000);return m>0?(m>=60?Math.floor(m/60)+' h '+(m%60)+' min':m+' min'):''};
+
+/* ---------- arrival cam: a plane lined up to fly right over the house ---------- */
+let camOn=false,camLast=0;const CAMMED={};
+function lineUp(p){ // how the plane's path passes the house: miles along the path to the house, miles off to the side, seconds to go
+  const H=home(),P=pos(p),d=miles(P,H),a=(bearing(P,H)-p.trk)*R,along=d*Math.cos(a);
+  return{along,cross:Math.abs(d*Math.sin(a)),sec:along/(Math.max(p.gs,60)*1.15078/3600),d,P};
+}
+function checkCam(){
+  if(!S.cam||camOn||alertOn||showSet||picking||nowMs()-camLast<20000||nowMs()-lastTouch<15000)return;
+  let best=null;
+  for(const p of PL.values()){
+    if(p.ground||p.gs<70||p.alt>S.camAlt||CAMMED[p.hex]||p.test||!HOME)continue;
+    const l=lineUp(p);
+    if(l.d>6||l.along<=0||l.cross>S.camMi||l.sec>150||l.sec<12)continue;
+    if(!best||l.sec<best.sec)best={p,sec:l.sec};
+  }
+  if(best)showCam(best.p);
+}
+function showCam(p){
+  CAMMED[p.hex]=1;camOn=true;alertOn=true;clearTimeout(timer);
+  const f0=facts(p),dep=f0.vr>250&&!(f0.d&&f0.dist<3);
+  const ov=document.createElement('div');ov.className='camov';
+  ov.innerHTML=`<div class="camtop"><span class="camrec">● ${dep?'DEPARTURE':'ARRIVAL'} CAM</span><span class="camsub">LINED UP OVER YOUR HOUSE</span><span class="camclk">${clock()}</span><button class="camx" aria-label="Close the arrival cam">✕</button></div>
+   <div class="camleft">
+     <div style="display:flex;gap:14px;align-items:center">${logoHTML(f0,64)}<div><div class="camal">${esc(f0.name)}</div><div class="camty">${esc(f0.type)}${f0.tail?' · '+esc(f0.tail):''}</div></div></div>
+     ${f0.from?`<div style="display:flex;gap:22px;align-items:flex-end;margin-top:10px"><div><div class="camcode">${esc(f0.from)}</div><div class="camcity">${esc(f0.fc||'')}</div></div><div class="camcode" style="font-size:44px;padding-bottom:16px">→</div><div><div class="camcode">${esc(f0.to)}</div><div class="camcity">${esc(f0.tc||'')}</div></div></div>`
+       :`<div style="margin-top:10px"><div class="camcode">${esc(f0.cs)}</div><div class="camcity">Callsign · route not listed</div></div>`}
+     <div class="camcount"><small>OVER YOUR HOUSE IN</small><b>0:00</b></div>
+     <div class="camstats"><div><small>HEIGHT</small><b data-k="alt"></b></div><div><small>SPEED</small><b data-k="spd"></b></div><div><small>DISTANCE</small><b data-k="dist"></b></div><div><small>LOOK</small><b data-k="look"></b></div></div>
+   </div>
+   <canvas class="camscope" width="400" height="400" aria-label="Map of the plane coming toward the house"></canvas>`;
+  scr.appendChild(ov);
+  const cv=ov.querySelector('canvas'),x=cv.getContext('2d'),cd=ov.querySelector('.camcount b'),lbl=ov.querySelector('.camcount small'),H=home(),k=n=>ov.querySelector(`[data-k="${n}"]`);
+  let looked=false,overAt=0,lastTxt=0,rq=0;
+  const end=show=>{cancelAnimationFrame(rq);if(!ov.isConnected)return;ov.remove();camOn=false;alertOn=false;camLast=nowMs();const q=PL.get(p.hex);if(show&&q)pinCard(q);else render()};
+  ov.querySelector('.camx').onclick=()=>end(false);
+  if(KIOSK||!TESTING)fetch('/led?fx=alert&c='+(LEDC[S.led]||'ff0000')).catch(()=>{});
+  const SC=400/8; // 8 miles across
+  const xy=P=>{const d=miles(H,P),b=bearing(H,P)*R;return[200+Math.sin(b)*d*SC,200-Math.cos(b)*d*SC]};
+  function frame(){
+    if(!ov.isConnected)return;
+    const q=PL.get(p.hex);if(!q){end(false);return}
+    const l=lineUp(q),t=nowMs();
+    if(l.cross>Math.max(1.2,S.camMi*3)&&l.along>0.3){end(false);return} // it turned away
+    if(l.along<0.04&&!overAt)overAt=t;
+    if(overAt&&t-overAt>4000){end(true);return}
+    if(t-lastTxt>250){lastTxt=t;
+      if(overAt){lbl.textContent='RIGHT NOW';cd.textContent='OVERHEAD!';ov.classList.add('look')}
+      else if(l.sec<=10){lbl.textContent='GET READY';cd.textContent='LOOK UP ↑';if(!looked){looked=true;ov.classList.add('look');chime()}}
+      else{const s=Math.ceil(l.sec);cd.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+      k('alt').textContent=U.alt(q.alt);k('spd').textContent=U.spd(q.gs);k('dist').textContent=U.dist(l.d);k('look').textContent=dir(bearing(H,l.P));
+    }
+    // the scope: the house in the middle, rings every mile, the plane's path through the house
+    x.clearRect(0,0,400,400);x.fillStyle='#04122c';x.beginPath();x.arc(200,200,198,0,7);x.fill();
+    x.strokeStyle='rgba(255,255,255,.18)';x.lineWidth=1;for(let r=1;r<=4;r++){x.beginPath();x.arc(200,200,r*SC,0,7);x.stroke()}
+    x.fillStyle='rgba(255,255,255,.55)';x.font='12px Barlow';for(let r=1;r<=3;r++)x.fillText(U.dist(r),204+r*SC*.71,200-r*SC*.71);
+    const [px,py]=xy(l.P),hx=Math.sin(q.trk*R),hy=-Math.cos(q.trk*R);
+    x.setLineDash([10,8]);x.strokeStyle='#f47a2a';x.lineWidth=3;x.beginPath();x.moveTo(px,py);x.lineTo(px+hx*600,py+hy*600);x.stroke();x.setLineDash([]);
+    x.strokeStyle='rgba(255,255,255,.5)';x.lineWidth=2;x.beginPath();x.moveTo(px,py);x.lineTo(px-hx*90,py-hy*90);x.stroke();
+    x.fillStyle='#f47a2a';x.beginPath();x.moveTo(200,186);x.lineTo(214,198);x.lineTo(210,198);x.lineTo(210,212);x.lineTo(190,212);x.lineTo(190,198);x.lineTo(186,198);x.closePath();x.fill();
+    x.fillStyle='#fff';x.font='700 12px Barlow';x.fillText('HOUSE',183,228);
+    x.save();x.translate(px,py);x.rotate(q.trk*R);x.scale(1.8,1.8);x.translate(-12,-12);x.fillStyle='#fff';x.strokeStyle='#000';x.lineWidth=1;const pp=new Path2D(PLANE.match(/d="([^"]+)"/)[1]);x.stroke(pp);x.fill(pp);x.restore();
+    rq=requestAnimationFrame(frame);
+  }
+  frame();
+}
+function testCam(){
+  const h=home(),P=travel(h,40,2.4); // 2.4 miles out, flying straight at the house
+  const p={hex:'test02',test:true,cs:'JBU1027',lat:P.lat,lon:P.lon,at:nowMs(),seen:nowMs(),first:nowMs(),alt:1900,gs:150,trk:220,vr:-700,sq:'3315',t:'A320',r:'N621JB',mil:false,interesting:false,cat:'A3',emerg:'',ground:false,trail:[],
+   info:{aircraft:{type:'A320 232',icao_type:'A320',manufacturer:'Airbus',registration:'N621JB',url_photo:null},
+    flightroute:{airline:{name:'JetBlue Airways',icao:'JBU',iata:'B6'},callsign_iata:'B61027',origin:{iata_code:'BOS',icao_code:'KBOS',municipality:'Boston',latitude:42.3643,longitude:-71.0052},destination:{iata_code:'JFK',icao_code:'KJFK',municipality:'New York',latitude:40.6413,longitude:-73.7781}}}};
+  PL.set(p.hex,p);setTimeout(()=>{PL.delete('test02');if(pinned==='test02')pinned=null},120000);
+  delete CAMMED.test02;showSet=false;alertOn=false;camOn=false;render();showCam(p);
+}
+
+/* ---------- the Islanders' team plane (from NHL Flights) ---------- */
+const TEAM={tri:'NYI',flights:[],at:0,err:''};
+const NY_APTS=/^(K?(FRG|JFK|LGA|ISP|EWR|HPN|TEB))$/;
+const isTeam=hex=>!!hex&&TEAM.flights.slice(0,3).some(f=>f.hex===hex);
+async function teamPoll(){
+  clearTimeout(teamPoll.t);if(!S.team)return;
+  try{const r=await fetch('/air/team?t='+TEAM.tri,{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();TEAM.flights=(j.flights||[]).filter(f=>f&&f.hex);TEAM.at=nowMs();TEAM.err=''}
+  catch(e){TEAM.err="Can't reach the team flight list right now. Trying again soon."}
+  teamPoll.t=setTimeout(teamPoll,10*60e3);teamLive();
+  if(S.mode==='team'&&!alertOn&&!showSet)render(true);
+}
+async function teamLive(){
+  clearTimeout(teamLive.t);const f=TEAM.flights[0];if(!f||!S.team)return;
+  if(f.status==='airborne'){const q=PL.get(f.hex);
+    if(!q||nowMs()-q.seen>25000){try{const r=await fetch('/air/hex?hex='+f.hex,{cache:'no-store'});if(r.ok){ingest(await r.json(),null,true);const p=PL.get(f.hex);if(p)p.pin=nowMs()}}catch(e){}}
+    const p=PL.get(f.hex);
+    if(p&&S.teamAl&&!window.FT_DEMO&&NY_APTS.test(f.to)&&!p.ground&&miles(home(),pos(p))<60){const k='team'+f.dep;if(!ALERTED[k]){ALERTED[k]=today();save('ft.alerted',ALERTED);alertQ.push([p.hex,'THE ISLANDERS ARE ALMOST HOME',{pill:'#00539b',led:'f47d30',big:'Islanders team plane'}]);checkAlerts()}}}
+  if(S.mode==='team'&&!alertOn&&!showSet)render(true);
+  teamLive.t=setTimeout(teamLive,f.status==='airborne'?30000:180000);
+}
+function teamRows(list){
+  return list.slice(0,5).map(f=>{const a=when(f.dep),b=when(f.arr);
+    return `<div class="lrow"><div class="ldate">${a?esc(day(a)):''}</div><div class="lroute"><b>${esc(showCode(f.from))} → ${esc(showCode(f.to))}</b><span>${esc(f.fromCity||cityOf(f.from))} to ${esc(f.toCity||cityOf(f.to))}</span></div>
+     <div class="ltime">${a?'Took off '+hhmm(a):''}${b&&f.status!=='airborne'?'<br>'+(f.status==='lost'?'Last seen ':'Landed ')+hhmm(b):f.status==='airborne'?'<br><b style="color:#5be37d">In the air now</b>':''}${a&&b&&f.status==='landed'?'<br><span style="opacity:.7">'+dur(a,b)+'</span>':''}</div></div>`}).join('');
+}
+function renderTeam(){
+  const f=TEAM.flights[0],p=f&&PL.get(f.hex);
+  const op=f&&(airlineByIcao(f.op)||{}).name||(f&&f.op)||'';
+  const st=!f?'':f.status==='airborne'?'IN THE AIR NOW':f.status==='landed'?'LANDED':f.status==='lost'?'OFF THE RADAR (PROBABLY LANDED)':String(f.status).toUpperCase();
+  let prog='';
+  if(f&&p&&f.status==='airborne'){const A=aptInfo(f.from),B=aptInfo(f.to);if(A&&B){const P=pos(p),a=miles({lat:A[2],lon:A[3]},P),b=miles(P,{lat:B[2],lon:B[3]}),pc=Math.round(100*a/Math.max(1,a+b));
+    prog=`<div style="margin-top:14px"><div style="height:8px;background:#0b2e63;border-radius:4px"><div style="width:${pc}%;height:8px;background:#f47d30;border-radius:4px"></div></div><div class="tstats"><div><small>HEIGHT</small><b>${esc(U.alt(p.alt))}</b></div><div><small>SPEED</small><b>${esc(U.spd(p.gs))}</b></div><div><small>LEFT TO GO</small><b>${esc(U.dist(b))}</b></div><div><small>FROM HOUSE</small><b>${esc(U.dist(miles(home(),P)))}</b></div></div></div>`}}
+  view.innerHTML=`<div class="tscreen">
+   <div class="ttop"><span class="tpill">🏒 ISLANDERS TEAM PLANE</span><span style="flex:1"></span><span class="tclk">${clock()}</span></div>
+   ${!f?`<div class="tempty">${esc(TEAM.err||(TEAM.at?'No team flights listed yet.':'Looking up the team\'s flights…'))}</div>`:`
+   <div class="tmain"><div class="tleft">
+     <div class="tstatus${f.status==='airborne'?' air':''}">${esc(st)}</div>
+     <div style="display:flex;gap:20px;align-items:flex-end"><div><div class="tcode">${esc(showCode(f.from))}</div><div class="tcity">${esc(f.fromCity||cityOf(f.from))}</div></div><div class="tcode" style="font-size:48px;padding-bottom:20px">→</div><div><div class="tcode">${esc(showCode(f.to))}</div><div class="tcity">${esc(f.toCity||cityOf(f.to))}</div></div></div>
+     <div class="tplane">${esc(op)}${op?' · ':''}${esc(TYPES[f.type]||f.type)} · ${esc(f.reg)} · flight ${esc(f.cs)}</div>
+     ${prog}
+     ${f.status==='airborne'?`<button class="sbtn" data-act="teammap" style="margin-top:16px;background:#f47d30;border-color:#f47d30;color:#071634">Show it on the map</button>`:''}
+   </div>
+   <div class="tright"><div class="tlh">TEAM LOGBOOK · LAST ${Math.min(5,TEAM.flights.length)} FLIGHTS</div>${teamRows(TEAM.flights)}</div></div>`}
+   <div class="tfoot">Team flights: <a href="https://nhlflights.ca">NHL Flights</a>, from airplanes.live and adsb.lol data (ODbL). It matches planes to the NHL schedule by software, so now and then it's wrong. Not from the team or the NHL.</div>
+   ${backBtns()}</div>`;
+}
+function testTeam(){const f=TEAM.flights[0],p=f&&PL.get(f.hex);if(!p){toast('THE TEAM PLANE ISN\'T IN THE AIR RIGHT NOW');return}
+  showSet=false;alertOn=false;render();showAlert(p,(window.FT_DEMO?'':'TEST · ')+'THE ISLANDERS ARE ALMOST HOME',{pill:'#00539b',led:'f47d30',big:'Islanders team plane'})}
+function teamMap(){const f=TEAM.flights[0],p=f&&PL.get(f.hex);if(!p)return;alertBack=null;S.mode='map';sel=p.hex;saveCfg();render();if(MAP)MAP.setView([p.lat,p.lon],8,{animate:false});poll()}
+
+/* ---------- watch list: tail numbers to follow anywhere in the world ---------- */
+const WS=load('ft.watchst',{}); // tail -> {air, seen, hex, lat, lon}
+const watchOf=p=>(S.watch||[]).find(w=>(p.r&&p.r.toUpperCase()===w.reg)||(WS[w.reg]&&WS[w.reg].hex===p.hex))||null;
+async function watchPoll(){
+  clearTimeout(watchPoll.t);const first=!watchPoll.ran;watchPoll.ran=true;
+  for(const w of S.watch||[]){
+    try{
+      const r=await fetch('/air/reg?r='+encodeURIComponent(w.reg),{cache:'no-store'});if(!r.ok)continue;
+      const a=((await r.json()).ac||[])[0],st=WS[w.reg]||(WS[w.reg]={air:false,seen:0});
+      if(a&&a.lat!=null&&a.alt_baro!=='ground'){
+        ingest({ac:[a]},null,true);const hex=String(a.hex||'').toLowerCase().replace(/^~/,''),p=PL.get(hex);if(p)p.pin=nowMs();
+        const wasOff=!st.air&&nowMs()-st.seen>30*60e3;
+        Object.assign(st,{hex,air:true,seen:nowMs(),lat:+a.lat,lon:+a.lon});
+        if(wasOff&&S.watchAl&&p&&!(first&&window.FT_DEMO)){want(p,true);alertQ.unshift([hex,'WATCH LIST · '+w.reg+' IS FLYING',{now:true,big:w.name||w.reg,ms:9000}])}
+      }else if(st.air&&(a||nowMs()-st.seen>10*60e3)){
+        st.air=false;const where=a&&a.lat!=null?{lat:+a.lat,lon:+a.lon}:st.lat!=null?{lat:st.lat,lon:st.lon}:null;
+        toast((w.name||w.reg).toUpperCase()+(a?' LANDED':' LEFT THE MAP, PROBABLY LANDED')+(where?' NEAR '+nearCity(where).toUpperCase():''));
+      }
+    }catch(e){}
+    await new Promise(r=>setTimeout(r,1200));
+  }
+  save('ft.watchst',WS);checkAlerts();
+  watchPoll.t=setTimeout(watchPoll,60000);
+}
+function testWatch(){
+  const w=(S.watch||[])[0]||{reg:'N12345',name:''},h=home(),P=travel(h,250,18);
+  const p={hex:'test03',test:true,cs:w.reg.replace('-',''),lat:P.lat,lon:P.lon,at:nowMs(),seen:nowMs(),first:nowMs(),alt:11500,gs:310,trk:70,vr:1800,sq:'4512',t:'GLF4',r:w.reg,mil:false,interesting:false,cat:'A2',emerg:'',ground:false,trail:[],
+   info:{aircraft:{type:'Gulfstream IV',icao_type:'GLF4',manufacturer:'Gulfstream Aerospace',registration:w.reg,url_photo:null},flightroute:null}};
+  PL.set(p.hex,p);setTimeout(()=>{PL.delete('test03');if(pinned==='test03')pinned=null},90000);
+  showSet=false;alertOn=false;render();showAlert(p,'TEST · WATCH LIST · '+w.reg+' IS FLYING',{big:w.name||w.reg});
+}
+
+/* ---------- logbook: a plane's last 5 flights (map mode, tap a plane) ---------- */
+const SEEN=load('ft.seen',{});let seenSaved=0;
+function noteSeen(){ // flights this screen saw, kept on the Pi: the logbook when there's no FlightAware key
+  for(const p of PL.values()){
+    if(p.test||!p.cs||!ROUTE[p.cs]||!ROUTE[p.cs].flightroute)continue;const f=facts(p);if(!f.o||!f.d)continue;
+    const L=SEEN[p.hex]||(SEEN[p.hex]=[]);if(L[0]&&L[0].cs===p.cs&&nowMs()-L[0].t<12*36e5)continue;
+    L.unshift({t:nowMs(),cs:p.cs,from:f.o.icao_code||f.o.iata_code,to:f.d.icao_code||f.d.iata_code});if(L.length>5)L.pop();seenSaved=-1;
+  }
+  if(seenSaved===-1||nowMs()-seenSaved>60000){const k=Object.keys(SEEN);if(k.length>3000)k.sort((a,b)=>SEEN[a][0].t-SEEN[b][0].t).slice(0,600).forEach(x=>delete SEEN[x]);
+    if(seenSaved===-1||k.length)save('ft.seen',SEEN);seenSaved=nowMs()}
+}
+let logFor=null;const LOGS={};
+async function openLog(hex){
+  logFor=hex;const p=PL.get(hex);if(!p)return;const f=facts(p);renderMapUI();
+  const tf=TEAM.flights.filter(x=>x.hex===hex);
+  if(tf.length){LOGS[hex]={rows:tf.slice(0,5),src:'team'};renderMapUI();return}
+  if(LOGS[hex]&&nowMs()-LOGS[hex].at<30*60e3)return;
+  LOGS[hex]={loading:true};renderMapUI();
+  let j=null;try{const r=await fetch(`/air/log?reg=${encodeURIComponent(f.tail||'')}&cs=${encodeURIComponent(p.cs||'')}`);if(r.ok)j=await r.json()}catch(e){}
+  const seen=(SEEN[hex]||[]).map(e=>({from:e.from,to:e.to,dep:new Date(e.t).toISOString(),cs:e.cs,seenOnly:true}));
+  if(j&&j.flights&&j.flights.length)LOGS[hex]={at:nowMs(),rows:j.flights,src:'fa',sample:!!j.sample};
+  else LOGS[hex]={at:nowMs(),rows:seen,src:'seen',why:!j?'cant':j.nokey?'nokey':j.badkey?'badkey':j.limit?'limit':'none'};
+  if(logFor===hex)renderMapUI();
+}
+function logPanel(f){
+  const L=LOGS[f.hex]||{loading:true},r=S.skin==='radar';
+  const note={nokey:'These are only the flights this screen saw near you. For its full logbook from anywhere, add a free FlightAware key in Settings → Logbook.',
+    badkey:'FlightAware didn\'t accept the key. Check it in Settings → Logbook. Showing flights this screen saw.',limit:'This month\'s free FlightAware lookups are used up. Showing flights this screen saw.',
+    cant:'Can\'t reach the logbook right now. Showing flights this screen saw.',none:'FlightAware has no recent flights for this plane.'}[L.why]||'';
+  const rows=(L.rows||[]).slice(0,5).map(x=>{const a=when(x.dep),b=when(x.arr);
+    return `<div class="lrow"><div class="ldate">${a?esc(day(a)):''}</div><div class="lroute"><b>${esc(showCode(x.from))} → ${esc(showCode(x.to))}</b><span>${esc(x.fromCity||cityOf(x.from))} to ${esc(x.toCity||cityOf(x.to))}</span></div>
+     <div class="ltime">${x.seenOnly?'Seen here '+(a?hhmm(a):''):(a?'Took off '+hhmm(a):'')+(x.status==='airborne'||/en route/i.test(x.status||'')?'<br><b style="color:#5be37d">In the air now</b>':b?'<br>Landed '+hhmm(b):'')}${a&&b&&x.status!=='airborne'?'<br><span style="opacity:.7">'+dur(a,b)+'</span>':''}</div></div>`}).join('');
+  return `<div class="panel ${r?'r':'b'} logp"><button class="close" data-act="close" aria-label="Close">✕</button>
+   <div style="display:flex;gap:12px;align-items:center;padding-right:48px">${r?'':logoHTML(f,48)}<div><div style="font-size:12px;letter-spacing:2px;font-weight:700;color:${r?'#2a9a60':'#f47a2a'}">LOGBOOK · LAST 5 FLIGHTS</div><div style="font-family:${r?"'JetBrains Mono'":"'Barlow Condensed'"};font-weight:800;font-size:${r?19:24}px;line-height:1.05;text-transform:uppercase">${esc(f.tail||f.cs)} · ${esc(f.type)}</div></div></div>
+   <div class="lrows">${L.loading?'<div style="opacity:.7;padding:10px 0">Looking up its last flights…</div>':rows||'<div style="opacity:.7;padding:10px 0">No flights found yet.</div>'}</div>
+   ${note?`<div style="font-size:12px;color:#ffd08a">${esc(note)}</div>`:''}
+   <div style="display:flex;gap:8px;align-items:center;margin-top:auto"><button class="sbtn" data-act="logback">← Facts</button><span style="font-size:11px;opacity:.6">${L.src==='team'?'Team flights: NHL Flights (ODbL)':L.src==='fa'?(L.sample?'Sample flights (preview only)':'Flights: FlightAware'):'Seen by this screen'}</span></div>
+  </div>`;
+}
+let KEY={set:false,used:0,limit_at:900},keyMsg='';
+async function keyStatus(){try{const r=await fetch('/air/key',{cache:'no-store'});if(r.ok)KEY=await r.json()}catch(e){}}
+async function keySave(k){try{const r=await fetch('/air/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:k})});if(r.ok){KEY=await r.json();keyMsg=k?'Saved on this Pi.':'Key removed.';for(const h in LOGS)delete LOGS[h]}else keyMsg='That didn\'t save.'}catch(e){keyMsg='That didn\'t save.'}render()}
+
 /* ---------- settings ---------- */
 let showSet=false,tab='modes',homeMsg='';
-const TABS={follow:'Follow a flight',modes:'Modes',display:'Display',layers:'Map layers',filters:'Filters',radar:'Radar',alerts:'Alerts',home:'Home spot',about:'About'};
+const TABS={follow:'Follow a flight',modes:'Modes',display:'Display',layers:'Map layers',filters:'Filters',radar:'Radar',alerts:'Alerts',cam:'Arrival cam',team:'Islanders plane',watch:'Watch list',logbook:'Logbook',home:'Home spot',about:'About'};
 const ch=(key,val,label)=>`<button data-s="${key}" data-v="${val}" aria-pressed="${String(S[key])===String(val)}">${label}</button>`;
 const tg=(key,label)=>`<button data-t="${key}" aria-pressed="${!!S[key]}">${S[key]?'✓ ':''}${label}</button>`;
 const row=(l,inner,help)=>`<div class="row"><span class="lbl">${l}</span>${inner}</div>${help?`<p class="help">${help}</p>`:''}`;
@@ -670,7 +894,7 @@ function setBody(){
     +row('',`<button data-act="follow" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Follow this flight</button>${FOL&&FOL.on?`<button data-act="unfollow">Stop following ${esc(FOL.q)}</button>`:''}`,
       esc(folMsg)||'Type the flight number like B6 123 or JBU123. You can also do this from a phone or computer on your Wi-Fi: type '+(MYIP?MYIP+':8765':'the jumbotron\'s address')+'/track into the browser. During an Islanders game the hockey screen wins; the flight comes back after.');}
   case 'modes':return row('Main modes',`<button data-m="table" aria-pressed="${S.mode==='table'}">Table mode ★</button><button data-m="map" aria-pressed="${S.mode==='map'}">Map mode ★</button>`)
-   +row('Extra modes',`<button data-m="spotter" aria-pressed="${S.mode==='spotter'}">Spotter</button><button data-m="stats" aria-pressed="${S.mode==='stats'}">Today's stats</button><button data-m="board" aria-pressed="${S.mode==='board'}">JFK board</button><button data-m="runway" aria-pressed="${S.mode==='runway'}">Runway mode</button>`,'Spotter points you to the nearest plane in the sky. Stats counts the day. JFK board lists planes coming and going. Runway shows which JFK runways are in use.')
+   +row('Extra modes',`<button data-m="spotter" aria-pressed="${S.mode==='spotter'}">Spotter</button><button data-m="stats" aria-pressed="${S.mode==='stats'}">Today's stats</button><button data-m="board" aria-pressed="${S.mode==='board'}">JFK board</button><button data-m="runway" aria-pressed="${S.mode==='runway'}">Runway mode</button><button data-m="team" aria-pressed="${S.mode==='team'}">🏒 Islanders plane</button>`,'Spotter points you to the nearest plane in the sky. Stats counts the day. JFK board lists planes coming and going. Runway shows which JFK runways are in use.')
    +row('Table look',`<button data-st="broadcast" aria-pressed="${S.style==='broadcast'}">TV broadcast ★</button><button data-st="clean" aria-pressed="${S.style==='clean'}">Clean</button><button data-st="board" aria-pressed="${S.style==='board'}">Flip board</button><button data-st="radar" aria-pressed="${S.style==='radar'}">Green radar</button>`)
    +row('Map look',`<button data-sk="broadcast" aria-pressed="${S.skin==='broadcast'}">TV broadcast ★</button><button data-sk="radar" aria-pressed="${S.skin==='radar'}">Radar</button>`)
    +row('Next plane every',ch('dur',5000,'5 sec')+ch('dur',7000,'7 sec')+ch('dur',10000,'10 sec')+ch('dur',15000,'15 sec'))
@@ -691,6 +915,21 @@ function setBody(){
    +row('',tg('chime','Chime (never at night)'))
    +row('LED color',ch('led','red','Red ★')+ch('led','gold','Gold')+ch('led','blue','Blue')+ch('led','rainbow','Rainbow'))
    +row('Try it',`<button data-act="test" style="background:#e0201b;border-color:#e0201b">Show a test alert</button>`,'Each plane alerts once a day. 7700 means general emergency, 7600 radio failure, 7500 hijack.');
+  case 'cam':return row('Arrival cam',tg('cam','Full screen when a plane is lined up to fly over the house'),HOME?'It counts down until the plane is right overhead, then shows its card.':'Set your house first (Home spot tab). The cam needs to know where the house is.')
+   +row('Over the house means within',ch('camMi',0.25,'¼ mile')+ch('camMi',0.5,'½ mile')+ch('camMi',1,'1 mile'))
+   +row('Only planes lower than',ch('camAlt',3000,U.alt(3000))+ch('camAlt',5000,U.alt(5000))+ch('camAlt',8000,U.alt(8000)))
+   +row('Try it',`<button data-act="testcam" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Show a test arrival cam</button>`,'Each plane gets the cam once. It waits if someone touched the screen in the last 15 seconds.');
+  case 'team':{const f=TEAM.flights[0];return row('Islanders plane',tg('team','Follow the team plane')+tg('teamAl','Alert when it is almost home'),'The Islanders charter planes, so there is no single team plane. NHL Flights works out which flight is the team\'s by matching planes to the NHL schedule. It says now and then it\'s wrong.')
+   +row('Latest',`<span style="font-size:16px">${f?esc(f.reg)+' · '+esc(f.cs)+' · '+esc(showCode(f.from))+' → '+esc(showCode(f.to))+' · '+esc(f.status):esc(TEAM.err||'Nothing yet')}</span>`)
+   +row('See it',`<button data-m="team">🏒 Open the Islanders plane screen</button>`);}
+  case 'watch':return row('Watch list',(S.watch||[]).map((w,i)=>`<span class="wchip">★ ${esc(w.reg)}${w.name?' · '+esc(w.name):''} <span style="opacity:.7">${WS[w.reg]&&WS[w.reg].air?'flying now':'not flying'}</span><button data-act="wdel" data-i="${i}" aria-label="Remove ${esc(w.reg)}">✕</button></span>`).join('')||'<span style="opacity:.7">Empty</span>',
+     'Planes on this list alert like an emergency the moment they take off, anywhere in the world. They also show on the map with a star.')
+   +row('Add a plane',`<input id="wReg" placeholder="Tail number, like N12345" aria-label="Tail number" style="width:200px"><input id="wName" placeholder="Nickname (optional)" aria-label="Nickname" style="width:200px"><button data-act="wadd">Add</button>`,homeMsg||'Some private jets ask for their flights to be hidden from tracking sites. Those can\'t be followed here.')
+   +row('Alerts',tg('watchAl','Alert when a watched plane takes off'))
+   +row('Try it',`<button data-act="testwatch" style="background:#e0201b;border-color:#e0201b">Show a test watch alert</button>`);
+  case 'logbook':return row('Logbook','<span style="font-size:16px">On the map, tap a plane, then tap 📖 Logbook to see its last 5 flights.</span>')
+   +row('FlightAware key',KEY.set?`<span style="font-size:16px;color:#5be37d">✓ Saved on this Pi · ${KEY.used} of ${KEY.limit_at} free lookups used this month</span><button data-act="kdel">Remove key</button>`:`<input id="kVal" type="password" placeholder="Paste or type the AeroAPI key" aria-label="FlightAware key" style="width:330px"><button data-act="ksave">Save</button>`,
+     keyMsg||'Without a key, the logbook shows only the flights this screen saw near you. With a free FlightAware AeroAPI Personal key, it shows each plane\'s real last flights from anywhere. Personal keys get $5 of free lookups a month, about 1,000. This screen stops at 900 so it stays free. The Islanders plane logbook is free either way.');
   case 'home':return row('Home spot',HOME?`<span style="font-size:16px;font-weight:600;color:#5be37d">✓ Saved on this screen. It's the orange HOME dot.</span>`:`<span style="font-size:16px;font-weight:600;color:#ffd08a">Not set yet, so everything is centered on JFK.</span>`)
    +row('Set it',`<button data-act="pick" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Pick my house on the map</button>`,'Move the map until the cross is on your house, then tap Save. It stays on this screen only.')
    +row('Or type it',`<input id="hLat" inputmode="decimal" placeholder="Latitude" aria-label="Latitude" value="${HOME?HOME.lat.toFixed(4):''}"><input id="hLon" inputmode="decimal" placeholder="Longitude" aria-label="Longitude" value="${HOME?HOME.lon.toFixed(4):''}"><button data-act="hsave">Save</button>`,homeMsg||'For AvGeeks who know their coordinates. Example: 40.6413 and -73.7781 is JFK.')
@@ -704,6 +943,8 @@ function setBody(){
    <p><b>Close-up map photos (United States):</b> USGS The National Map: Orthoimagery (public domain).</p>
    <p><b>Address search:</b> © OpenStreetMap contributors (Nominatim).</p>
    <p><b>Runways and airports:</b> OurAirports (public domain).</p>
+   <p><b>Team flights:</b> <a href="https://nhlflights.ca">NHL Flights</a>, from airplanes.live and adsb.lol data (Open Database License). Matched by software, sometimes wrong.</p>
+   <p><b>Logbook:</b> FlightAware, only with your own key.</p>
    <p style="color:#8d98ab">Status: ${lastOK?'live data '+Math.round((nowMs()-lastOK)/1000)+' seconds ago':'no live data yet'} · ${PL.size} planes in memory.</p></div>`;
   }
 }
@@ -737,7 +978,7 @@ function render(soft){
   if(picking){renderPick();wire();return}
   if(m!=='map'){$('map').classList.remove('on');rc.style.display='none'}
   if(FOL&&FOL.on){$('map').classList.remove('on');rc.style.display='none';renderFollow()}
-  else ({table:renderTable,map:renderMap,spotter:renderSpotter,stats:renderStats,board:renderBoard,runway:renderRunway}[m]||renderTable)();
+  else ({table:renderTable,map:renderMap,spotter:renderSpotter,stats:renderStats,board:renderBoard,runway:renderRunway,team:renderTeam}[m]||renderTable)();
   if(showSet)view.insertAdjacentHTML('beforeend',setHTML());
   if(fails>=3)view.insertAdjacentHTML('beforeend',`<div class="warnbar">CAN'T REACH THE PLANE DATA RIGHT NOW · TRYING AGAIN</div>`);
   wire();if(!keepTimer)tick();dimNow();
@@ -748,9 +989,19 @@ function wire(){
     if(a==='set'){showSet=true}else if(a==='done'){showSet=false}
     else if(a==='map'){alertBack=null;S.mode='map';sel=null;saveCfg();render();fitHome();poll();return}
     else if(a==='table'){alertBack=null;S.mode='table';sel=null;saveCfg()}
-    else if(a==='close'){sel=null;refreshMarkers()}
+    else if(a==='close'){sel=null;logFor=null;refreshMarkers()}
     else if(a==='home'){fitHome()}
     else if(a==='test'){showSet=false;testAlert();return}
+    else if(a==='testcam'){showSet=false;testCam();return}
+    else if(a==='testwatch'){showSet=false;testWatch();return}
+    else if(a==='log'){if(sel)openLog(sel);return}
+    else if(a==='logback'){logFor=null}
+    else if(a==='teammap'){teamMap();return}
+    else if(a==='wdel'){S.watch=(S.watch||[]).filter((_,i)=>i!==+b.dataset.i);saveCfg()}
+    else if(a==='wadd'){const reg=$('wReg').value.toUpperCase().replace(/\s/g,''),nm=$('wName').value.trim().slice(0,24);
+      if(/^[A-Z0-9][A-Z0-9-]{1,9}$/.test(reg)){if(!(S.watch||[]).some(w=>w.reg===reg)){S.watch=[...(S.watch||[]),{reg,name:nm}];saveCfg();watchPoll()}homeMsg='Added '+reg+'.'}else homeMsg='That doesn\'t look like a tail number. Example: N12345.'}
+    else if(a==='ksave'){keySave($('kVal').value.trim());return}
+    else if(a==='kdel'){keySave('');return}
     else if(a==='hockey'){showSet=false;parent.postMessage('ft:hockey','*')}
     else if(a==='credits'){showSet=false;render();if(KIOSK)parent.postMessage('ft:credits','*');else location.href='credits.html';return}
     else if(a==='ttest'){showSet=false;render();touchTest();return}
@@ -768,7 +1019,7 @@ function wire(){
   view.querySelectorAll('[data-pk]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.pk,i=$('addr');let v=i?i.value:pickAddr;v=k==='DEL'?v.slice(0,-1):(v+(k==='SP'?' ':k)).slice(0,120);pickAddr=v;if(i)i.value=v});
   {const i=$('addr');if(i)i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){pickAddr=i.value;findAddr()}};}
   view.querySelectorAll('[data-k]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.k;folTyped=k==='DEL'?folTyped.slice(0,-1):(folTyped+k).slice(0,8);folMsg='';render()});
-  view.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;homeMsg='';render()});
+  view.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;homeMsg='';keyMsg='';if(tab==='logbook')keyStatus().then(()=>{if(showSet&&tab==='logbook')render()});render()});
   view.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{alertBack=null;S.mode=b.dataset.m;sel=null;showSet=false;saveCfg();render();if(S.mode==='map')fitHome();poll()});
   view.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{S.style=b.dataset.st;saveCfg();render()});
   view.querySelectorAll('[data-sk]').forEach(b=>b.onclick=()=>{S.skin=b.dataset.sk;saveCfg();if(MAP)clearMarkers();render()});
@@ -779,7 +1030,7 @@ let NIGHT=load('ft.night',false);
 window.addEventListener('message',e=>{if(e.data&&e.data.ftNight!==undefined){NIGHT=!!e.data.ftNight;if(showSet)render()}});
 function dimNow(){$('dim').style.opacity=!KIOSK&&NIGHT?'.55':'0'}
 function afterData(){
-  countStats();if(FOL&&FOL.on)return;checkAlerts();
+  countStats();noteSeen();if(FOL&&FOL.on)return;checkAlerts();checkCam();
   for(const p of nearHome())want(p);
   if(alertOn||picking)return;
   if(S.mode==='map'){if(!showSet){renderMapUI();refreshMarkers();if(fails>=3)view.insertAdjacentHTML('beforeend',`<div class="warnbar">CAN'T REACH THE PLANE DATA RIGHT NOW · TRYING AGAIN</div>`);wire()}
@@ -848,11 +1099,12 @@ function renderFollow(){
 async function start(){
   try{AIRLINES=await (await fetch('data/airlines.json')).json();for(const a of AIRLINES)if(a.icao)AL_ICAO[a.icao]=a}catch(e){}
   try{AIRPORTS=await (await fetch('data/airports.json')).json()}catch(e){}
+  try{AIRPORTS2=await (await fetch('data/airports-medium.json')).json()}catch(e){}
   await folPoll();
   if(S.mode==='map'){render();fitHome()}else render();
-  poll();
+  poll();setTimeout(teamPoll,1500);setTimeout(watchPoll,3000);keyStatus();
 }
-window.__ft={go(m,skin){scr.querySelectorAll('.alertov').forEach(x=>x.remove());alertOn=false;clearTimeout(alertTimer);lastTouch=nowMs();forceBroadcast=false;pinned=null;alertBack=null;showSet=false;picking=false;sel=null;S.mode=m;if(skin){S.skin=skin;if(MAP)clearMarkers()}saveCfg();render();if(m==='map')fitHome();poll()},S,PL,ingest,facts,render,afterData,testAlert,setHome,activeRunways,get MAP(){return MAP},get view(){return view}};
+window.__ft={go(m,skin){scr.querySelectorAll('.alertov,.camov').forEach(x=>x.remove());alertOn=false;camOn=false;logFor=null;clearTimeout(alertTimer);lastTouch=nowMs();forceBroadcast=false;pinned=null;alertBack=null;showSet=false;picking=false;sel=null;S.mode=m;if(skin){S.skin=skin;if(MAP)clearMarkers()}saveCfg();render();if(m==='map')fitHome();poll()},S,PL,ingest,facts,render,afterData,testAlert,testCam,testWatch,testTeam,openLog,teamPoll,TEAM,get sel(){return sel},set sel(v){sel=v},setHome,activeRunways,get MAP(){return MAP},get view(){return view}};
 start();
 })();
 
