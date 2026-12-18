@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Credits</title>
+<link rel="stylesheet" href="style.css">
+<style>
+html,body{margin:0;background:#01050f;overflow:hidden;width:100%;height:100%}
+#s{position:absolute;left:50%;top:50%;width:1024px;height:600px;transform-origin:50% 50%;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#0d3a78 0%,#04142f 55%,#01050f 100%);color:#fff;font-family:Barlow,sans-serif}
+.stripe{position:absolute;left:0;right:0;height:6px;background:linear-gradient(90deg,#f47a2a,#ffb067,#f47a2a)}
+/* title card */
+.tcard{position:absolute;inset:0;transition:opacity 1.2s;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.kk{font-family:'Barlow Condensed';font-weight:800;font-size:30px;letter-spacing:14px;color:#f47a2a}
+.pres{font-family:'Barlow Condensed';font-weight:600;font-size:20px;letter-spacing:10px;color:#b9c6e4;margin-top:6px}
+.title{font-family:'Barlow Condensed';font-weight:800;font-size:104px;line-height:.9;letter-spacing:2px;margin-top:22px;text-shadow:0 6px 30px rgba(244,122,42,.45)}
+.title span{color:#f47a2a}
+.rule{width:420px;height:2px;background:linear-gradient(90deg,transparent,#fff,transparent);margin:26px 0 18px;opacity:.6}
+.by{font-family:'Barlow Condensed';font-weight:700;font-size:24px;letter-spacing:6px;color:#b9c6e4}
+.name{font-family:'Barlow Condensed';font-weight:800;font-size:76px;letter-spacing:12px;line-height:1;margin-top:4px}
+.roles{font-size:17px;letter-spacing:3px;color:#ffd3b0;margin-top:14px;text-transform:uppercase;font-weight:600}
+.facts{display:flex;gap:34px;margin-top:28px}
+.facts div{text-align:center}.facts b{display:block;font-family:'Barlow Condensed';font-size:34px;color:#fff}.facts i{font-style:normal;font-size:13px;letter-spacing:3px;color:#8fa3c9}
+/* rolling credits */
+.roll{position:absolute;left:0;right:0;top:0;text-align:center}
+.roll h1{font-family:'Barlow Condensed';font-weight:800;font-size:64px;letter-spacing:6px;margin:0}
+.roll h2{font-family:'Barlow Condensed';font-weight:700;font-size:20px;letter-spacing:8px;color:#f47a2a;margin:46px 0 6px}
+.roll p{font-family:'Barlow Condensed';font-weight:800;font-size:40px;letter-spacing:5px;margin:0;line-height:1.1}
+.roll small{display:block;font-size:15px;letter-spacing:3px;color:#8fa3c9;margin-top:4px}
+.fade{position:absolute;left:0;right:0;height:110px;pointer-events:none}
+</style></head><body>
+<div id="s"></div>
+<script>
+const V=new URLSearchParams(location.search).get('v')||'show';const s=document.getElementById('s');
+function fit(){const k=Math.min(innerWidth/1024,innerHeight/600);s.style.transform=`translate(-50%,-50%) scale(${k})`}addEventListener('resize',fit);fit();
+const CARD=`<div class="stripe" style="top:0"></div><div class="stripe" style="bottom:0"></div>
+ <div class="tcard" id="card"><div class="kk">KANNER KREATIONS</div><div class="pres">PRESENTS</div>
+ <div class="title">THE ISLANDERS<br><span>JUMBOTRON</span></div><div class="rule"></div>
+ <div class="by">CREATED · DESIGNED · BUILT BY</div><div class="name">AK</div>
+ <div class="roles">Concept · Graphics direction · Hardware build · 3D printing · Testing</div>
+ <div class="facts"><div><b>Countless</b><i>HOURS</i></div><div><b id="ver">6</b><i>VERSIONS DEEP</i></div><div><b>1</b><i>RASPBERRY PI</i></div><div><b>∞</b><i>GOAL HORNS</i></div></div></div>`;
+const sec=(h,p,sm)=>`<h2>${h}</h2><p>${p}</p>${sm?`<small>${sm}</small>`:''}`;
+const ROLL=`<div class="roll" id="r"><div style="height:600px"></div>
+ <div class="kk">KANNER KREATIONS</div><div class="pres">PRESENTS</div><h1 style="margin-top:14px">THE ISLANDERS JUMBOTRON</h1>
+ ${sec('CREATED BY','AK')}${sec('CONCEPT & DESIGN','AK')}${sec('GRAPHICS DIRECTION','AK','every goal screen, win screen and intro picked frame by frame')}
+ ${sec('HARDWARE BUILD','AK','Raspberry Pi 4 · 7" touchscreen · LED goal lights')}${sec('3D-PRINTED CASE','AK','Bambu Lab A1 Mini')}
+ ${sec('FLIGHT TRACKER','AK')}${sec('CHIEF TESTER','AK','and the one who said "that\'s not good enough" every time')}
+ <h2>DATA</h2><small style="font-size:17px">NHL · adsb.fi · adsbdb.com · Planespotters.net · OurAirports · USGS · EOX · OpenStreetMap</small>
+ <h1 style="margin-top:70px;font-size:54px">LET'S GO ISLANDERS</h1><div style="height:600px"></div></div>
+ <div class="fade" style="top:0;background:linear-gradient(#01050f,transparent)"></div><div class="fade" style="bottom:0;background:linear-gradient(transparent,#01050f)"></div>`;
+fetch('/info').then(r=>r.json()).then(j=>{const e=document.getElementById('ver');if(e&&j.version)e.textContent=j.version}).catch(()=>{});
+const done=()=>{try{parent.postMessage('credits:done','*')}catch(e){}};
+addEventListener('keydown',e=>{if(e.key==='Escape')done()});
+if(V==='card'){s.innerHTML=CARD}
+else if(V==='roll'){s.innerHTML=ROLL;window.setT=t=>{document.getElementById('r').style.transform=`translateY(${-t*62}px)`};window.setT(0)}
+else{ // the show: title card for 8 seconds, then the rolling credits, then back. A tap ends it.
+ addEventListener('pointerdown',done);
+ s.innerHTML=CARD+ROLL.replace('class="roll" id="r"','class="roll" id="r" style="display:none"');const r=document.getElementById('r');
+ setTimeout(()=>{document.getElementById('card').style.opacity='0'},7000);
+ setTimeout(()=>{r.style.display='block';const h=r.scrollHeight,t0=performance.now(),go=n=>{const y=(n-t0)/1000*62;r.style.transform=`translateY(${-y}px)`;if(y<h-600)requestAnimationFrame(go);else done()};requestAnimationFrame(go)},8200);
+}
+</script></body></html>
