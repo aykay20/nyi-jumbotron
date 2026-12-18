@@ -471,7 +471,11 @@ def check_run():
                 if _nm(gl.get('teamAbbrev')) == 'NYI' and (gl.get('highlightClip') or gl.get('discreteClip')):
                     nmv = ((_nm(gl.get('firstName')) + ' ') if _nm(gl.get('firstName')) else '') + _nm(gl.get('lastName'))
                     when = ('OT' if pd.get('periodType') == 'OT' else 'SO' if pd.get('periodType') == 'SO' else {1: '1ST', 2: '2ND', 3: '3RD'}.get(pd.get('number'), '')) + '  ·  ' + str(gl.get('timeInPeriod') or '')
-                    goal = {'clip': str(gl.get('highlightClip') or gl.get('discreteClip')), 'team': 'NYI', 'name': nmv.upper(), 'when': when,
+                    ast = [(_nm(x.get('firstName'))[:1] + '. ' + _nm(x.get('lastName'))).upper() + (' (%s)' % x.get('assistsToDate') if x.get('assistsToDate') is not None else '') for x in (gl.get('assists') or [])]
+                    SHOTS = {'wrist': 'WRIST SHOT', 'snap': 'SNAP SHOT', 'slap': 'SLAP SHOT', 'backhand': 'BACKHAND', 'tip-in': 'TIP-IN', 'deflected': 'DEFLECTION', 'wrap-around': 'WRAP-AROUND'}
+                    info = {'team': 'NYI', 'first': _nm(gl.get('firstName')).upper(), 'last': _nm(gl.get('lastName')).upper(), 'num': '', 'n': gl.get('goalsToDate') or '',
+                            'a1': ast[0] if ast else 'UNASSISTED', 'a2': ast[1] if len(ast) > 1 else '', 'how': SHOTS.get(gl.get('shotType'), ''), 'per': when.split('  ·  ')[0], 'time': str(gl.get('timeInPeriod') or '')}
+                    goal = {'clip': str(gl.get('highlightClip') or gl.get('discreteClip')), 'team': 'NYI', 'name': nmv.upper(), 'when': when, 'info': info,
                             'score': '%s %s   ·   %s %s' % (a, gl.get('awayScore', ''), h, gl.get('homeScore', '')), 'ppt': gl.get('pptReplayUrl') or '', 'date': g.get('gameDate', ''), 'vs': h if a == 'NYI' else a}
                     break
             if goal: break
@@ -494,6 +498,9 @@ def check_run():
     if goal['ppt'] and (urllib.parse.urlparse(goal['ppt']).hostname or '') in PPT_HOSTS:
         try:
             b = fetch(goal['ppt'], 3600, referer='https://www.nhl.com/')[0]; json.loads(b)
+            try:
+                with open(os.path.join(HERE, 'check_replay.json'), 'wb') as f: f.write(b)  # kept so it can be sent for a closer look
+            except OSError: pass
             steps.append({'ok': True, 'txt': 'Downloaded the 3D replay data'}); out['ppt'] = goal['ppt']
         except Exception as e:
             steps.append({'ok': False, 'txt': 'Could not download the 3D replay data: %s' % str(e)[:60]})
@@ -507,7 +514,7 @@ button{font-size:22px;padding:14px 22px;border:0;border-radius:8px;background:#f
 <h1>Jumbotron check: NHL goal video + 3D replay</h1><div id=r>Checking... (about 10 seconds)</div>
 <button onclick="fetch('/cmd/check',{method:'POST'}).then(()=>{this.textContent='Playing on the jumbotron now'})">Play it on the jumbotron</button>
 <script>fetch('/check/run').then(r=>r.json()).then(j=>{document.getElementById('r').innerHTML=(j.steps||[]).map(s=>'<div class=s>'+(s.ok?'&#9989; ':'&#10060; ')+s.txt+'</div>').join('')+
-'<p style="font-size:16px;color:#b9c6e4">The last step, building the 3D replay, happens on the jumbotron screen: tap the button to see it.</p>'}).catch(e=>{document.getElementById('r').textContent='The jumbotron did not answer.'})</script></body></html>"""
+'<p style="font-size:16px;color:#b9c6e4">The last step, building the 3D replay, happens on the jumbotron screen: tap the button to see it.</p>'+(j.ppt?'<p><a style="color:#ffd08a;font-size:18px" href="/check/replay">Download the 3D replay data</a> <span style="color:#b9c6e4;font-size:16px">(send this file to Claude if the replay looks wrong)</span></p>':'')}).catch(e=>{document.getElementById('r').textContent='The jumbotron did not answer.'})</script></body></html>"""
 
 
 # ---------- control page for the Pi itself (no typing on the small screen): restart, turn on remote access ----------
@@ -579,6 +586,12 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes(json.dumps({'msg': o or 'no answer'}), 'application/json')
             if p.path == '/check':
                 return self.send_bytes(CHECK_PAGE, 'text/html; charset=utf-8')
+            if p.path == '/check/replay':
+                try:
+                    with open(os.path.join(HERE, 'check_replay.json'), 'rb') as f: body = f.read()
+                except OSError: return self.send_bytes('Run the check first.', 'text/plain', 404)
+                self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Disposition', 'attachment; filename="replay_data.json"')
+                self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
             if p.path == '/check/run':
                 return self.send_bytes(json.dumps(check_run()), 'application/json')
             if p.path == '/track':

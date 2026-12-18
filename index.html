@@ -860,14 +860,21 @@ function drawClipFrame(c,label){x.fillStyle='#000';x.fillRect(0,0,W,H);x.fillSty
  logo(c.team,48,42,28);T(label,92,38,'800 18px BS','rgba(255,255,255,.7)','left',4);T(c.name,92,70,'900 30px BS',WHITE,'left',2);
  T(c.when,W-24,58,'800 22px BS','rgba(255,255,255,.85)','right',3);x.fillStyle=BLACK;x.fillRect(0,H-64,W,64);T(c.score,W/2,H-22,'900 28px BS',WHITE,'center',4);}
 // one goal clip: the real video file (exact length, no ads); if that fails, the NHL player for 40 seconds
+// goal videos fill the whole screen; the scorer's name shows for a few seconds in the corner
+function placeFull(f){Object.assign(f.style,{left:'0',top:'0',width:'100vw',height:'100vh',objectFit:'contain',background:'#000'});}
+let CAP=null;function clipCaption(c,label){if(CAP)CAP.remove();CAP=document.createElement('div');
+ CAP.style.cssText='position:fixed;left:18px;top:18px;z-index:7;background:rgba(0,8,22,.82);border-left:6px solid '+(c.team===TEAM?ORANGE:((THEME[c.team]&&THEME[c.team].c)||'#fff'))+';padding:8px 16px;font-family:BS,sans-serif;color:#fff;transition:opacity 1s;pointer-events:none';
+ CAP.innerHTML='<div style="font:800 15px BS,sans-serif;letter-spacing:3px;opacity:.75">'+label+'</div><div style="font:900 30px BS,sans-serif;letter-spacing:1px">'+(c.name||'')+'</div><div style="font:800 16px BS,sans-serif;opacity:.85;letter-spacing:2px">'+(c.when||'')+'</div>';
+ document.body.appendChild(CAP);const me=CAP;setTimeout(()=>{if(CAP===me)CAP.style.opacity='0';},6000);}
 function playClip(c,label){const sc={name:'clip',dur:150,started:false,done:false};
  sc.onStart=async()=>{hideFrame();try{const r=await fetch('/clip?id='+c.clip,{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();if(!j.mp4)throw 0;
-   const v=videoEl();placeEl(v);v.src=j.mp4;v.onended=()=>{sc.done=true;};v.onerror=()=>{sc.done=true;};v.style.display='block';await v.play().catch(()=>{});
+   const v=videoEl();placeFull(v);clipCaption(c,label);v.src=j.mp4;v.onended=()=>{sc.done=true;};v.onerror=()=>{sc.done=true;};v.style.display='block';await v.play().catch(()=>{});
    sc.dur=Math.min(150,(j.seconds||60)+3);}
-  catch(e){const f=frameEl();placeEl(f);f.src=BC+c.clip;f.style.display='block';sc.dur=CLIP_SECS;}};
+  catch(e){const f=frameEl();placeFull(f);clipCaption(c,label);f.src=BC+c.clip;f.style.display='block';sc.dur=CLIP_SECS;}};
+ sc.cleanup=()=>{if(CAP){CAP.remove();CAP=null;}};
  sc.fn=t=>drawClipFrame(c,label);S.queue.push(sc);}
 function clipScene(c,label){return t=>drawClipFrame(c,label);}
-function hideFrame(){if(FR&&FR.style.display!=='none'){FR.style.display='none';FR.src='about:blank';}if(VD&&VD.style.display!=='none'){VD.pause();VD.style.display='none';VD.removeAttribute('src');VD.load();}}
+function hideFrame(){if(CAP){CAP.remove();CAP=null;}if(FR&&FR.style.display!=='none'){FR.style.display='none';FR.src='about:blank';}if(VD&&VD.style.display!=='none'){VD.pause();VD.style.display='none';VD.removeAttribute('src');VD.load();}}
 async function landingGoals(gameId){const L=await getJSON('gamecenter/'+gameId+'/landing');const out=[];
  ((L.summary&&L.summary.scoring)||[]).forEach(p=>{const pd=p.periodDescriptor||{};(p.goals||[]).forEach(g=>{const id=g.highlightClip||g.discreteClip;
   const team=nm(g.teamAbbrev);out.push({clip:id,team,period:pd.number||1,ptype:pd.periodType,name:up((nm(g.firstName)?nm(g.firstName)+' ':'')+nm(g.lastName))||up(nm(g.name)),
@@ -948,14 +955,16 @@ function leadersCard(t){infoFrame(t,'ISLANDERS LEADERS','THIS SEASON');
    else{T(String(p0[key]??0),cx+116,516,'900 64px BS',WHITE,'center',1);}}
   x.restore();});x.globalAlpha=1;}
 
+// team logo on a white disc, so dark logos (Tampa Bay, Toronto…) show up on the blue background from across the room
+function badgeLogo(ab,cx,cy,r){x.fillStyle='#fff';x.beginPath();x.arc(cx,cy,r,0,7);x.fill();logo(ab,cx,cy,r*.8);}
 function standingsCard(t){const rows=((INFO.stand&&INFO.stand.standings)||[]).filter(r=>r.divisionAbbrev==='M').sort((a,b)=>(a.divisionSequence||0)-(b.divisionSequence||0)).slice(0,8);
  infoFrame(t,'METROPOLITAN DIVISION','STANDINGS');if(!rows.length){T('LOADING…',W/2,H/2,'900 30px BS',WHITE,'center',3);return;}
  const X0=60,Y0=104,RH=54,C=[[560,'GP','gamesPlayed'],[650,'W','wins'],[730,'L','losses'],[810,'OTL','otLosses'],[920,'PTS','points']];
  C.forEach(([cx,lb])=>T(lb,cx,Y0+24,'800 16px BS','rgba(255,255,255,.7)','center',3));
  rows.forEach((r,i)=>{const a=k(t,.25+i*.06,.4,o3),y=Y0+40+i*RH,me=nm(r.teamAbbrev)===TEAM;x.globalAlpha=a;
   x.fillStyle=me?ORANGE:(i%2?'rgba(0,0,0,.28)':'rgba(0,0,0,.42)');x.fillRect(X0,y,W-2*X0,RH-6);
-  T(String(r.divisionSequence||i+1),X0+28,y+34,'900 24px BS',WHITE,'center',1);const ab0=nm(r.teamAbbrev);th(ab0);wantLogo({abbrev:ab0,logo:r.teamLogo});logo(ab0,X0+84,y+24,19);
-  T(up(nm(r.teamCommonName)||ab0),X0+120,y+34,'900 24px BS',WHITE,'left',2);
+  T(String(r.divisionSequence||i+1),X0+28,y+34,'900 24px BS',WHITE,'center',1);const ab0=nm(r.teamAbbrev);th(ab0);wantLogo({abbrev:ab0,logo:r.teamLogo});badgeLogo(ab0,X0+86,y+24,24);
+  T(up(nm(r.teamCommonName)||ab0),X0+124,y+34,'900 24px BS',WHITE,'left',2);
   C.forEach(([cx,,kk])=>T(String(r[kk]??''),cx,y+34,kk==='points'?'900 26px BS':'800 22px BS',WHITE,'center',1));});x.globalAlpha=1;}
 
 function gameLine(g){const a=g.awayTeam||{},h=g.homeTeam||{},st=g.gameState;let s;
@@ -967,7 +976,7 @@ function scoresCard(t){const gs=((INFO.scores&&INFO.scores.games)||[]).filter(g=
  infoFrame(t,'AROUND THE NHL','TODAY');if(!gs.length){T('NO OTHER GAMES TODAY',W/2,H/2+10,'900 30px BS',WHITE,'center',3);return;}
  gs.forEach((g,i)=>{wantLogo(g.awayTeam);wantLogo(g.homeTeam);const L=gameLine(g),col=i%2,row=Math.floor(i/2),bx=48+col*472,by=104+row*116,a=k(t,.2+i*.05,.4,o3);x.globalAlpha=a;
   x.fillStyle='rgba(0,0,0,.42)';x.fillRect(bx,by,456,104);x.fillStyle=L.live?'#d11':'rgba(255,255,255,.18)';x.fillRect(bx,by,6,104);
-  [[L.a,L.as,by+38],[L.h,L.hs,by+86]].forEach(([tb,sc,yy])=>{th(tb);logo(tb,bx+38,yy-10,15);T(tb,bx+66,yy,'900 26px BS',WHITE,'left',2);if(sc!=null&&L.s.indexOf(':')<0||L.live||/FINAL/.test(L.s))T(String(sc??''),bx+250,yy,'900 30px BS',WHITE,'right',1);});
+  [[L.a,L.as,by+38],[L.h,L.hs,by+86]].forEach(([tb,sc,yy])=>{th(tb);badgeLogo(tb,bx+40,yy-10,21);T(tb,bx+72,yy,'900 26px BS',WHITE,'left',2);if(sc!=null&&L.s.indexOf(':')<0||L.live||/FINAL/.test(L.s))T(String(sc??''),bx+250,yy,'900 30px BS',WHITE,'right',1);});
   T(L.s,bx+440,by+62,'800 20px BS',L.live?'#ffd24a':'rgba(255,255,255,.85)','right',2);});x.globalAlpha=1;}
 
 function teamStats(){const pbp=S.pbp;if(!pbp||!S.game)return null;const plays=pbp.plays||[];const A=S.game.away.ab,Hh=S.game.home.ab;
@@ -1375,7 +1384,7 @@ async function runCheck(){let res;try{res=await (await fetch('/check/run',{cache
  clearScenes();FT_OFF=Date.now()+5*60000;
  play('check',10,t=>checkCard(t,res,steps));
  if(res.goal&&res.goal.clip)playClip(res.goal,'CHECK  ·  NHL GOAL VIDEO');
- if(V)queueViz(V,{team:TEAM,name:res.goal?res.goal.name:'',num:'',when:res.goal?res.goal.when:''});}
+ if(V)queueViz(V,res.goal&&res.goal.info||{team:TEAM,first:'',last:'',num:'',n:'',a1:'',a2:'',how:'',per:'',time:''});}
 function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLAY');steps.forEach((s,i)=>{const a=k(t,.3+i*.35,.3);x.globalAlpha=a;const y=140+i*64;
   x.fillStyle='rgba(0,0,0,.4)';x.fillRect(80,y-36,864,54);x.fillStyle=s.ok?'#2e9d4f':'#c62828';x.fillRect(80,y-36,60,54);T(s.ok?'✓':'✗',110,y+2,'900 34px BS',WHITE,'center');
   const fs=Math.min(24,24*770/TW(s.txt,'800 24px BS',1));T(s.txt,160,y,`800 ${fs}px BS`,WHITE,'left',1);});x.globalAlpha=1;
@@ -1385,7 +1394,7 @@ function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLA
 async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;if(j.cmd==='check')runCheck();}}catch(e){}setTimeout(pollCmd,3000);}
 pollCmd();
 
-window.__jt={threeStarsCard:t=>threeStarsCard(t),shotMapCard:t=>shotMapCard(t),liveShootout:(G,t)=>liveShootout(G,t),checkCard:(t,r,st)=>checkCard(t,r,st),soFromPbp:p=>soFromPbp(p),openMenu:()=>openMenu(),shotList:()=>shotList()};
+window.__jt={setInfo:(k,v)=>{INFO[k]=v;},standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),threeStarsCard:t=>threeStarsCard(t),shotMapCard:t=>shotMapCard(t),liveShootout:(G,t)=>liveShootout(G,t),checkCard:(t,r,st)=>checkCard(t,r,st),soFromPbp:p=>soFromPbp(p),openMenu:()=>openMenu(),shotList:()=>shotList()};
 // ---- flight tracker (from the tracker project): shown on top when there is no hockey to show ----
 // hockey owns the screen from 1 hour before puck drop until 20 minutes after the final horn; tap once to bring the planes back after the tracker's hockey button
 let FT=null,FT_OFF=0;const FT_BEFORE=60*60e3,FT_AFTER=20*60e3;
