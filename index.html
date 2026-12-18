@@ -961,9 +961,11 @@ function leadersCard(t){infoFrame(t,'ISLANDERS LEADERS','THIS SEASON');
   x.restore();});x.globalAlpha=1;}
 
 // team logo on a white disc, so dark logos (Tampa Bay, Toronto…) show up on the blue background from across the room
-function badgeLogo(ab,cx,cy,r){x.fillStyle='#fff';x.beginPath();x.arc(cx,cy,r,0,7);x.fill();const i=LOGOC[ab];
+function badgeLogo(ab,cx,cy,r){const i=LOGOC[ab];
+ if(!BADGE){if(!i){logo(ab,cx,cy,r);return;}const s=2*r/Math.max(i.width,i.height);x.drawImage(i,cx-i.width*s/2,cy-i.height*s/2,i.width*s,i.height*s);return;}// no white circle: the logo itself as big as the circle was
+ x.fillStyle='#fff';x.beginPath();x.arc(cx,cy,r,0,7);x.fill();
  if(!i){logo(ab,cx,cy,r*.8);return;}const s=2*r*LOGOFILL/Math.max(i.width,i.height);x.save();x.beginPath();x.arc(cx,cy,r,0,7);x.clip();x.drawImage(i,cx-i.width*s/2,cy-i.height*s/2,i.width*s,i.height*s);x.restore();}
-let LOGOFILL=.96;// the logo's widest side almost touches the edge of the white circle
+let LOGOFILL=.96,BADGE=true;// the logo's widest side almost touches the edge of the white circle
 function standingsCard(t){const rows=((INFO.stand&&INFO.stand.standings)||[]).filter(r=>r.divisionAbbrev==='M').sort((a,b)=>(a.divisionSequence||0)-(b.divisionSequence||0)).slice(0,8);
  infoFrame(t,'METROPOLITAN DIVISION','STANDINGS');if(!rows.length){T('LOADING…',W/2,H/2,'900 30px BS',WHITE,'center',3);return;}
  const X0=60,Y0=104,RH=54,C=[[560,'GP','gamesPlayed'],[650,'W','wins'],[730,'L','losses'],[810,'OTL','otLosses'],[920,'PTS','points']];
@@ -1303,8 +1305,8 @@ function threeStarsCard(t){infoFrame(t,'THREE STARS',S.starsTeams?S.starsTeams[0
 // --- shot map (intermissions): every shot so far, Islanders attacking right ---
 let LASTPBP=null;// the last finished game's plays, for the shot map between games
 async function loadLastPbp(){const id=lastGameId();if(!id||(LASTPBP&&LASTPBP.id===id))return;try{LASTPBP={id,data:await getJSON('gamecenter/'+id+'/play-by-play')};}catch(e){}}
-function usePbp(){return (S.pbp&&['live','int','final'].includes(S.mode))?S.pbp:(LASTPBP&&LASTPBP.data);}
-function shotList(){const pbp=usePbp();if(!pbp)return [];const h=pbp.homeTeam||{},out=[];
+function shotPbp(){return (S.pbp&&['live','int','final'].includes(S.mode))?S.pbp:(LASTPBP&&LASTPBP.data);}
+function shotList(){const pbp=shotPbp();if(!pbp)return [];const h=pbp.homeTeam||{},out=[];
  for(const p of pbp.plays||[]){const ty=p.typeDescKey;if(!['goal','shot-on-goal','missed-shot'].includes(ty))continue;const pd=p.periodDescriptor||{};if(pd.periodType==='SO')continue;
   const d=p.details||{};if(d.xCoord==null||d.yCoord==null)continue;const tm=teamOf(pbp,d.eventOwnerTeamId);if(!tm)continue;
   const isHome=d.eventOwnerTeamId==h.id,hd=p.homeTeamDefendingSide;const right=isHome?hd==='left':hd==='right';
@@ -1414,7 +1416,7 @@ async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{c
   else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);}}catch(e){}setTimeout(pollCmd,3000);}
 pollCmd();
 
-window.__jt={vizTest:(raw,info,noplay)=>{const V=toViz(raw);if(V){window.__VV={V,I:vizInfo(info),start:Math.max(0,V.goalFrame-Math.round(6*V.fps)),end:Math.min(V.puck.length,V.goalFrame+Math.round(2*V.fps))};if(!noplay)queueViz(V,info);}return V&&{fps:V.fps,goal:V.goalFrame,n:V.puck.length,players:V.players.length};},setLogo:(ab,c)=>{LOGO[ab]=c;LOGOC[ab]=cropLogo(c);for(const k in CACHE)delete CACHE[k];},setFill:v=>{LOGOFILL=v;},setInfo:(k,v)=>{INFO[k]=v;},standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),threeStarsCard:t=>threeStarsCard(t),shotMapCard:t=>shotMapCard(t),liveShootout:(G,t)=>liveShootout(G,t),checkCard:(t,r,st)=>checkCard(t,r,st),soFromPbp:p=>soFromPbp(p),openMenu:()=>openMenu(),shotList:()=>shotList()};
+window.__jt={pbpOK:()=>!!(S.pbp&&S.pbp.plays),vizTest:(raw,info,noplay)=>{const V=toViz(raw);if(V){window.__VV={V,I:vizInfo(info),start:Math.max(0,V.goalFrame-Math.round(6*V.fps)),end:Math.min(V.puck.length,V.goalFrame+Math.round(2*V.fps))};if(!noplay)queueViz(V,info);}return V&&{fps:V.fps,goal:V.goalFrame,n:V.puck.length,players:V.players.length};},setLogo:(ab,c)=>{LOGO[ab]=c;LOGOC[ab]=cropLogo(c);for(const k in CACHE)delete CACHE[k];},setFill:v=>{LOGOFILL=v;},setBadge:v=>{BADGE=v;},setInfo:(k,v)=>{INFO[k]=v;},standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),threeStarsCard:t=>threeStarsCard(t),shotMapCard:t=>shotMapCard(t),liveShootout:(G,t)=>liveShootout(G,t),checkCard:(t,r,st)=>checkCard(t,r,st),soFromPbp:p=>soFromPbp(p),openMenu:()=>openMenu(),shotList:()=>shotList()};
 // ---- flight tracker (from the tracker project): shown on top when there is no hockey to show ----
 // hockey owns the screen from 1 hour before puck drop until 20 minutes after the final horn; tap once to bring the planes back after the tracker's hockey button
 let FT=null,FT_OFF=0;const FT_BEFORE=60*60e3,FT_AFTER=20*60e3;
