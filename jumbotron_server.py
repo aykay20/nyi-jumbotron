@@ -505,6 +505,54 @@ button{font-size:22px;padding:14px 22px;border:0;border-radius:8px;background:#f
 <script>fetch('/check/run').then(r=>r.json()).then(j=>{document.getElementById('r').innerHTML=(j.steps||[]).map(s=>'<div class=s>'+(s.ok?'&#9989; ':'&#10060; ')+s.txt+'</div>').join('')+
 '<p style="font-size:16px;color:#b9c6e4">The last step, building the 3D replay, happens on the jumbotron screen: tap the button to see it.</p>'}).catch(e=>{document.getElementById('r').textContent='The jumbotron did not answer.'})</script></body></html>"""
 
+
+# ---------- control page for the Pi itself (no typing on the small screen): restart, turn on remote access ----------
+import subprocess, re, shutil
+def _run(cmd, t=25):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=t)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except FileNotFoundError: return 127, 'not installed on this Pi'
+    except subprocess.TimeoutExpired: return 124, 'took too long'
+    except Exception as e: return 1, str(e)
+SIGNIN = {'proc': None}
+def admin_connect():
+    out = []
+    if not shutil.which('rpi-connect'):
+        return {'ok': False, 'msg': 'Raspberry Pi Connect is not installed on this Pi.'}
+    c, o = _run(['rpi-connect', 'on']); out.append('Turn on: ' + (o or 'done'))
+    c2, o2 = _run(['loginctl', 'enable-linger']); out.append('Keep running after restart: ' + ('done' if c2 == 0 else o2))
+    c3, o3 = _run(['rpi-connect', 'status'], 15)
+    if 'signed in: yes' in o3.lower():
+        return {'ok': True, 'msg': 'This Pi is already linked to your Raspberry Pi ID. Go to connect.raspberrypi.com on your computer.', 'log': out + [o3]}
+    try:
+        p = subprocess.Popen(['rpi-connect', 'signin'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        SIGNIN['proc'] = p; url = None; t0 = time.time(); seen = []
+        while time.time() - t0 < 25:
+            line = p.stdout.readline()
+            if not line:
+                if p.poll() is not None: break
+                continue
+            seen.append(line.strip()); m = re.search(r'https://connect\.raspberrypi\.com/\S+', line)
+            if m: url = m.group(0); break
+        if url: return {'ok': True, 'url': url, 'msg': 'Open this link on your computer and sign in with your Raspberry Pi ID.', 'log': out}
+        return {'ok': False, 'msg': 'No sign-in link came back.', 'log': out + seen}
+    except Exception as e:
+        return {'ok': False, 'msg': str(e), 'log': out}
+
+ADMIN_PAGE = """<!DOCTYPE html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><title>Jumbotron controls</title>
+<style>body{font-family:Arial,sans-serif;background:#021d47;color:#fff;margin:0;padding:24px;max-width:760px}h1{font-size:26px}h2{font-size:20px;margin-top:28px}
+button{font-size:20px;padding:14px 22px;border:0;border-radius:8px;background:#f47a2a;color:#fff;font-weight:bold;margin:6px 8px 6px 0}
+.o{font-size:18px;line-height:1.5;background:rgba(255,255,255,.08);padding:14px;border-radius:8px;margin-top:10px;white-space:pre-wrap}a{color:#ffd08a}</style></head><body>
+<h1>Jumbotron controls</h1><p>Version __V__</p>
+<h2>Restart the Pi</h2><button onclick="if(confirm('Restart the jumbotron Pi now? The screen goes dark for about a minute.'))post('/admin/reboot','r')">Restart</button><div class=o id=r style="display:none"></div>
+<h2>Remote access (Raspberry Pi Connect)</h2><p>Lets you see and control the Pi's screen from any computer, even away from home. You'll need a free Raspberry Pi ID.</p>
+<button onclick="post('/admin/connect','c')">Set it up</button><button style="background:#0a5aa8" onclick="get('/admin/status','c')">Check status</button><div class=o id=c style="display:none"></div>
+<h2>Other pages</h2><p><a href="/update">Update</a> &middot; <a href="/check">Video + 3D replay check</a> &middot; <a href="/track">Follow a flight</a></p>
+<script>function show(id,t){const e=document.getElementById(id);e.style.display='block';e.innerHTML=t}
+async function post(u,id){show(id,'Working...');try{const j=await (await fetch(u,{method:'POST'})).json();show(id,(j.msg||'')+(j.url?'<br><br><a target=_blank href="'+j.url+'">'+j.url+'</a>':'')+(j.log?'<br><br><small>'+j.log.join('<br>')+'</small>':''))}catch(e){show(id,'Sent. If the Pi is restarting, this page stops answering for a minute.')}}
+async function get(u,id){show(id,'Checking...');try{const j=await (await fetch(u)).json();show(id,j.msg)}catch(e){show(id,'No answer.')}}</script></body></html>"""
+
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=HERE, **k)
     def log_message(self, *a): pass
@@ -520,6 +568,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         try:
             if p.path == '/update':
                 return self.send_bytes(UPDATE_PAGE.replace('__V__', version()), 'text/html; charset=utf-8')
+            if p.path == '/admin':
+                return self.send_bytes(ADMIN_PAGE.replace('__V__', version()), 'text/html; charset=utf-8')
+            if p.path == '/admin/status':
+                c, o = _run(['rpi-connect', 'status'], 15)
+                return self.send_bytes(json.dumps({'msg': o or 'no answer'}), 'application/json')
             if p.path == '/check':
                 return self.send_bytes(CHECK_PAGE, 'text/html; charset=utf-8')
             if p.path == '/check/run':
@@ -589,6 +642,11 @@ class H(http.server.SimpleHTTPRequestHandler):
             except ValueError as e:
                 if 'json' in (self.headers.get('Accept') or ''): return self.send_bytes(json.dumps({'error': str(e)}), 'application/json', 400)
                 return self.send_bytes('<html><body style="font-family:Arial;padding:30px;font-size:22px">%s<p><a href="/track">Back</a></p></body></html>' % e, 'text/html; charset=utf-8', 400)
+        if path == '/admin/reboot':
+            self.send_bytes(json.dumps({'msg': 'Restarting. The jumbotron comes back in about a minute.'}), 'application/json')
+            threading.Timer(2, lambda: _run(['sudo', 'reboot'])).start(); return
+        if path == '/admin/connect':
+            return self.send_bytes(json.dumps(admin_connect()), 'application/json')
         if path == '/cmd/check':
             CMD['id'] += 1; CMD['cmd'] = 'check'
             return self.send_bytes('ok', 'text/plain')

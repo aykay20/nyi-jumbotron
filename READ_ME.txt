@@ -1,4 +1,4 @@
-KANNER KREATIONS JUMBOTRON - version 5.5
+KANNER KREATIONS JUMBOTRON - version 5.6
 UPDATES INSTALL THEMSELVES: the Pi checks GitHub every hour, never during a game.
 KEYS ON THE PI'S KEYBOARD (while the jumbotron is showing):
   T = test: replays the NYI @ COL game in about 4.5 minutes, with a TV timeout and a power play (tapping the screen 3 times quickly does the same)
@@ -8,6 +8,7 @@ KEYS ON THE PI'S KEYBOARD (while the jumbotron is showing):
   Esc = stop anything that's playing (test, win preview, videos)
   C = system check: NHL goal video + 3D replay (or open <address>:8765/check on a computer)
   Tap the screen once = menu. Tap 3 times quickly = test game.
+CONTROLS WITHOUT TYPING: <address>:8765/admin on a computer or phone: restart the Pi, set up remote access.
 FOLLOW A FLIGHT: Settings > Follow a flight on the plane screen, or <address>:8765/track on a phone or computer.
 AIRPLANE MODE: when there's no hockey to show, the screen shows live planes.
   - Hockey takes over 1 hour before puck drop and stays until 20 minutes after the final horn.
