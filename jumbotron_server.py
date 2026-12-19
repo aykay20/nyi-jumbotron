@@ -689,6 +689,47 @@ def touch_report():
     else: lines.append('No goal video played since the Pi started')
     return '\n'.join(lines)
 
+PROBLEM_LOG = os.path.join(HERE, 'problems.log')  # survives restarts; newest at the bottom
+NETSTATE = {'nhl_ok': 0}
+def problem(text):
+    line = time.strftime('%a %I:%M:%S %p') + '  ' + ''.join(c for c in str(text) if c.isprintable())[:300]
+    try:
+        old = open(PROBLEM_LOG).read().splitlines()[-199:] if os.path.isfile(PROBLEM_LOG) else []
+        if old and old[-1][17:] == line[17:]: return  # same problem again right away: once is enough
+        with open(PROBLEM_LOG, 'w') as f: f.write('\n'.join(old + [line]) + '\n')
+    except Exception: pass
+def net_reason(e):
+    import socket
+    if isinstance(e, urllib.error.HTTPError): return 'it answered %d (%s)' % (e.code, 'too many requests' if e.code == 429 else 'refused' if e.code == 403 else 'server problem' if e.code >= 500 else 'not found' if e.code == 404 else 'error')
+    r = getattr(e, 'reason', e)
+    if isinstance(r, socket.gaierror): return 'no internet (could not look up the NHL address)'
+    if isinstance(r, (socket.timeout, TimeoutError)) or 'timed out' in str(r): return 'the NHL took too long to answer'
+    return 'no connection (%s)' % str(r)[:80]
+def net_report():
+    import socket
+    out = []
+    try:
+        ssid = os.popen('iwgetid -r 2>/dev/null').read().strip()
+        q = [l for l in open('/proc/net/wireless').read().splitlines()[2:] if l.strip()]
+        lvl = q[0].split()[3].rstrip('.') if q else ''
+        out.append('Wi-Fi: ' + (ssid or 'not connected (or wired)') + (('  ·  signal ' + lvl + ' dBm') if lvl else ''))
+    except Exception: out.append('Wi-Fi: could not read')
+    for name, url in (('NHL', NHL + 'club-schedule-season/NYI/now'), ('Plane data', ADSBFI + 'v2/callsign/JBU1'), ('GitHub (updates)', 'https://api.github.com/repositories/' + str(REPO_ID))):
+        t0 = time.time()
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (KannerKreationsJumbotron/7)'}), timeout=10).read(200)
+            out.append('%s: OK (%.1f s)' % (name, time.time() - t0))
+        except Exception as e:
+            out.append('%s: FAILED - %s' % (name, net_reason(e)))
+    ok = NETSTATE.get('nhl_ok') or 0
+    out.append('Screen last got NHL data: ' + (time.strftime('%a %I:%M %p', time.localtime(ok)) if ok else 'not since the Pi started'))
+    try: lines = open(PROBLEM_LOG).read().splitlines()[-25:]
+    except Exception: lines = []
+    out.append('')
+    out.append('Recent problems (newest last):' if lines else 'No problems written down.')
+    out += lines
+    return '\n'.join(out)
+
 def check_run():
     steps = []; out = {'steps': steps}
     try:
@@ -850,6 +891,9 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <input type=text id=fak placeholder="Paste the key" style="text-transform:none;width:320px"> <button onclick="fkey()">Save key</button><button class=b2 onclick="fkey(true)">Remove key</button><div class=o id=fk></div></div>
 <div class=sec><h2>Esri map key</h2><div class=s>Makes the plane map sharp everywhere, including the ocean.</div>
 <input type=text id=esk placeholder="Paste the key" style="text-transform:none;width:320px"> <button onclick="ekey()">Save key</button><button class=b2 onclick="ekey(true)">Remove key</button><div class=o id=ek></div></div>
+<div class=sec><h2>Internet check</h2><div class=s>Tests the Pi's connection to the NHL, the plane data and GitHub, and lists the problems it wrote down.</div><button class=b2 onclick="get('/admin/net','nc')">Run the internet check</button><div class=o id=nc></div></div>
+<div class=sec><h2>Test with another team's game</h2><div class=s>Follow any team's real game tonight to test the live tracking (3 letters, like TOR). The screen shows a red TEST tag until you switch back.</div>
+<input type=text id=tm placeholder="TOR" maxlength=3 style="width:90px"> <button onclick="cmd('team_'+(document.getElementById('tm').value||'').trim().toUpperCase())">Follow this team</button><button class=b2 onclick="cmd('team_NYI')">Back to the Islanders</button></div>
 <div class=sec><h2>Screen check</h2><div class=s>How the screen reports your fingers, and how smoothly the last goal video played.</div><button class=b2 onclick="get('/admin/touch','tc')">Check the screen</button><div class=o id=tc></div></div>
 <div class=sec><h2>The Pi</h2><button onclick="if(confirm('Restart the jumbotron now? The screen goes dark for about a minute.'))post('/admin/reboot','p')">Restart</button>
 <button class=b2 onclick="post('/admin/connect','p')">Set up remote access</button><button class=b2 onclick="get('/admin/status','p')">Remote access status</button><div class=o id=p></div></div>
@@ -913,6 +957,8 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes(UPDATE_PAGE.replace('__V__', version()), 'text/html; charset=utf-8')
             if p.path == '/admin':
                 return self.send_bytes(ADMIN_PAGE.replace('__V__', version()), 'text/html; charset=utf-8')
+            if p.path == '/admin/net':
+                return self.send_bytes(json.dumps({'msg': net_report()}), 'application/json')
             if p.path == '/admin/touch':
                 return self.send_bytes(json.dumps({'msg': touch_report()}), 'application/json')
             if p.path == '/admin/status':
@@ -950,7 +996,13 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes('ok', 'text/plain')
             if p.path.startswith('/nhl/'):
                 rest = p.path[5:] + (('?' + p.query) if p.query else '')
-                body, ct = fetch(NHL + rest, 3); return self.send_bytes(body, ct)
+                try:
+                    body, ct = fetch(NHL + rest, 3); NETSTATE['nhl_ok'] = time.time(); return self.send_bytes(body, ct)
+                except Exception as e:
+                    why = net_reason(e); problem('NHL ' + rest.split('/')[0] + ': ' + why)
+                    return self.send_bytes(why, 'text/plain', 502)
+            if p.path == '/problem':
+                problem('screen: ' + urllib.parse.parse_qs(p.query).get('m', [''])[0][:300]); return self.send_bytes('ok', 'text/plain')
             if p.path == '/img':
                 u = urllib.parse.parse_qs(p.query).get('u', [''])[0]
                 if urllib.parse.urlparse(u).hostname not in IMG_HOSTS: return self.send_bytes(b'no', 'text/plain', 403)
@@ -1122,7 +1174,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_bytes('ok', 'text/plain')
         if path.startswith('/cmd/'):
             c = path[5:]
-            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off'): return self.send_bytes('no', 'text/plain', 404)
+            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
             CMD['id'] += 1; CMD['cmd'] = c
             return self.send_bytes('ok', 'text/plain')
         if path != '/update': return self.send_bytes('no', 'text/plain', 404)

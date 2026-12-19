@@ -696,7 +696,8 @@ document.fonts.load('900 40px BS').then(()=>{window.fontsReady=true;});
 // Reads the NHL feed through the little helper server on the Pi (/nhl/...), decides
 // which screen to show, and draws it with the graphics engine.
 (function(){
-const TEAM='NYI';
+// the team the jumbotron follows: the Islanders, unless a test with another team's game was switched on from the control page
+const TEAM=(()=>{try{const t=localStorage.getItem('jt.team');return /^[A-Z]{3}$/.test(t||'')?t:'NYI';}catch(e){return 'NYI';}})();
 const DEMO=/[?&]demo=1/.test(location.search); // the web preview: no NHL connection, plays the test replay on a loop
 const POLL_LIVE=5000, POLL_IDLE=60000;
 // ---- every NHL team's colours (the engine only knew 4) ----
@@ -717,7 +718,9 @@ function th(ab){if(!THEME[ab])THEME[ab]={c:'#2b3950',d:'#141c28',acc:'#ffffff',n
 const nm=v=>v==null?'':(typeof v=='object'?(v.default||''):String(v));
 const ab=t=>t?nm(t.abbrev):'';
 const up=s=>String(s||'').toUpperCase();
-let getJSON=async function(p){const r=await fetch('/nhl/'+p,{cache:'no-store'});if(!r.ok)throw new Error(p+' '+r.status);return r.json();};
+let getJSON=async function(p){const ac2=new AbortController();const tm=setTimeout(()=>ac2.abort(),20000);// never wait forever on one request
+ try{const r=await fetch('/nhl/'+p,{cache:'no-store',signal:ac2.signal});if(!r.ok){let why='';try{why=(await r.text()).slice(0,120);}catch(e){}throw new Error(p.split('/')[0]+' '+r.status+(why?' '+why:''));}return await r.json();}
+ catch(e){if(e&&e.name==='AbortError')throw new Error(p.split('/')[0]+' took too long');throw e;}finally{clearTimeout(tm);}};
 const ORD=n=>['','1ST','2ND','3RD'][n]||(n+'TH');
 function perText(pd,num){const n=(pd&&pd.number)||num||1,ty=pd&&pd.periodType;if(ty=='OT')return{per:'OT',sup:''};if(ty=='SO')return{per:'SO',sup:''};
  return{per:String(n),sup:['','ST','ND','RD'][n]||'TH'};}
@@ -1192,7 +1195,11 @@ async function poll(gen){if(gen===undefined)gen=S.gen;if(gen!==S.gen)return;S.la
   }else{S.game=null;S.mode='next';}
   S.err=0;S.lastOK=Date.now();if(!TEST)fetch('/mode?m='+S.mode).catch(()=>{});
   if(['next','pre','int','final'].includes(S.mode))loadInfo(false);
- }catch(e){if(gen!==S.gen)return;S.err++;console.log('feed problem',e&&e.message);}
+ }catch(e){if(gen!==S.gen)return;S.err++;const msg=String(e&&e.message||e);S.errMsg=msg;console.log('feed problem',msg);
+  // write it down on the Pi (control page: Internet check), at most once a minute for the same problem
+  if(!TEST&&(msg!==S.errSent||Date.now()-(S.errSentAt||0)>60000)){S.errSent=msg;S.errSentAt=Date.now();fetch('/problem?m='+encodeURIComponent((e&&e.stack?String(e.stack).split('\n').slice(0,2).join(' | '):msg).slice(0,300))).catch(()=>{});}
+  // still failing after 3 minutes: start the page over (at most every 10 minutes)
+  if(!TEST&&S.lastOK&&Date.now()-S.lastOK>180000){let last=0;try{last=+sessionStorage.getItem('jt.reload')||0;}catch(er){}if(Date.now()-last>600000){try{sessionStorage.setItem('jt.reload',String(Date.now()));}catch(er){}fetch('/problem?m='+encodeURIComponent('restarting the screen after 3 minutes of problems')).catch(()=>{});setTimeout(()=>location.reload(),1500);}}}
  if(gen===S.gen)setTimeout(()=>poll(gen),TEST?1000:(['live','int','pre'].includes(S.mode)?POLL_LIVE:POLL_IDLE));
 }
 function won(G){const me=G.away.ab===TEAM?G.away:G.home,op=G.away.ab===TEAM?G.home:G.away;return me.score>op.score;}
@@ -1439,7 +1446,8 @@ function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLA
 async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;const c=j.cmd;
   if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='stop'){closeCredits();if(TEST)stopTest();else clearScenes();}
   else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();
-  else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);}}catch(e){}setTimeout(pollCmd,3000);}
+  else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);
+  else if(/^team_[A-Z]{3}$/.test(c||'')){try{localStorage.setItem('jt.team',c.slice(5));}catch(e){}location.reload();}}}catch(e){}setTimeout(pollCmd,3000);}
 pollCmd();
 
 window.__jt={openSub:k=>openMenu(k==='stats'?STATS_ITEMS():MORE_ITEMS(),k==='stats'?'GAME STATS':'MORE'),pbpOK:()=>!!(S.pbp&&S.pbp.plays),vizTest:(raw,info,noplay)=>{const V=toViz(raw);if(V){window.__VV={V,I:vizInfo(info),start:Math.max(0,V.goalFrame-Math.round(6*V.fps)),end:Math.min(V.puck.length,V.goalFrame+Math.round(2*V.fps))};if(!noplay)queueViz(V,info);}return V&&{fps:V.fps,goal:V.goalFrame,n:V.puck.length,players:V.players.length};},setLogo:(ab,c)=>{LOGO[ab]=c;LOGOC[ab]=cropLogo(c);for(const k in CACHE)delete CACHE[k];},setFill:v=>{LOGOFILL=v;},setBadge:v=>{BADGE=v;},setInfo:(k,v)=>{INFO[k]=v;},standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),threeStarsCard:t=>threeStarsCard(t),shotMapCard:t=>shotMapCard(t),liveShootout:(G,t)=>liveShootout(G,t),checkCard:(t,r,st)=>checkCard(t,r,st),soFromPbp:p=>soFromPbp(p),openMenu:()=>openMenu(),shotList:()=>shotList()};
@@ -1474,7 +1482,8 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
    else waitCard(mt,'KANNER KREATIONS','CONNECTING TO THE NHL');
    if(TEST){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T('TEST  ·  REPLAY',W-90,27,'900 15px BS',WHITE,'center',2);}
    if(S.ip&&S.showIp&&now*1000-S.showIp<30000){x.fillStyle='rgba(0,0,0,.85)';x.fillRect(212,250,600,110);x.fillStyle=ORANGE;x.fillRect(212,250,8,110);T('CONTROLS ON YOUR PHONE OR COMPUTER:',232,290,'800 20px BS','rgba(255,255,255,.75)','left',3);T('VERSION '+(MYVER||''),792,290,'800 20px BS',ORANGE,'right',3);{const ad=S.addr||('http://'+S.ip+':8765'),fs=Math.min(32,32*560/TW(ad,'900 32px BS',1));T(ad,232,336,`900 ${fs}px BS`,WHITE,'left',1);}}
-   if(S.err>=3){x.fillStyle='rgba(0,0,0,.7)';x.fillRect(0,H-30,W,30);T('NO CONNECTION TO NHL — RETRYING',512,H-9,'800 16px BS','#ffd24a','center',3);}}
+   if(S.err>=3){x.fillStyle='rgba(0,0,0,.7)';x.fillRect(0,H-30,W,30);const why=/took too long|Failed to fetch|NetworkError|502|503|504/i.test(S.errMsg||'')?'NO CONNECTION TO NHL — RETRYING':'PROBLEM READING THE NHL FEED — RETRYING';T(why,512,H-9,'800 16px BS','#ffd24a','center',3);}
+   if(TEAM!=='NYI'){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(10,8,250,26);T('TEST  ·  FOLLOWING '+TEAM,135,27,'900 15px BS',WHITE,'center',2);}}
  }catch(e){console.log('draw problem',e&&e.message);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;}
  requestAnimationFrame(frame);}
 function start(){if(!window.fontsReady){setTimeout(start,100);return;}try{ac();}catch(e){}playBoot();if(!DEMO)poll();loadInfo(false);requestAnimationFrame(frame);window.ready=true;}
