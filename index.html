@@ -1193,7 +1193,7 @@ async function poll(gen){if(gen===undefined)gen=S.gen;if(gen!==S.gen)return;S.la
    if(S.mode!=='final'||!S.game){const day=(done.gameDate||'').slice(0,10);let game=done;try{const sc=await getJSON('score/'+day);game=(sc.games||[]).find(x=>x.id==done.id)||done;}catch(e){}
     const G=buildG(game);wantLogo(game.awayTeam);wantLogo(game.homeTeam);G_AWAY=G.away.ab;G_HOME=G.home.ab;S.game=G;S.mode='final';if(!S.finalAt)S.finalAt=Math.min(Date.now(),new Date(done.startTimeUTC).getTime()+3*3600e3);}
   }else{S.game=null;S.mode='next';}
-  S.err=0;S.lastOK=Date.now();if(!TEST)fetch('/mode?m='+S.mode).catch(()=>{});
+  S.err=0;S.lastOK=Date.now();if(!TEST)fetch('/mode?m='+S.mode+'&team='+TEAM).catch(()=>{});
   if(['next','pre','int','final'].includes(S.mode))loadInfo(false);
  }catch(e){if(gen!==S.gen)return;S.err++;const msg=String(e&&e.message||e);S.errMsg=msg;console.log('feed problem',msg);
   // write it down on the Pi (control page: Internet check), at most once a minute for the same problem
@@ -1458,7 +1458,7 @@ function ftWanted(){if(DEMO||TEST||S.scene||S.queue.length||(S.preview&&performa
  const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE)return false;
  if(S.mode==='next')return true;if(S.mode==='final')return !!S.finalAt&&Date.now()-S.finalAt>FT_AFTER;return false;}
 function ftTick(){const on=ftWanted();
- if(on&&!FT){FT=document.createElement('iframe');FT.src='tracker/index.html';FT.allow='autoplay';FT.setAttribute('frameborder','0');FT.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:5;background:#000';document.body.appendChild(FT);}
+ if(on&&!FT){FT=document.createElement('iframe');FT.src='tracker/index.html?v='+encodeURIComponent(MYVER||Date.now());FT.allow='autoplay';FT.setAttribute('frameborder','0');FT.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:5;background:#000';document.body.appendChild(FT);}
  if(FT)FT.style.display=on?'block':'none';return on;}
 window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}});
 

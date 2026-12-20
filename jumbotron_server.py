@@ -893,13 +893,19 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <input type=text id=esk placeholder="Paste the key" style="text-transform:none;width:320px"> <button onclick="ekey()">Save key</button><button class=b2 onclick="ekey(true)">Remove key</button><div class=o id=ek></div></div>
 <div class=sec><h2>Internet check</h2><div class=s>Tests the Pi's connection to the NHL, the plane data and GitHub, and lists the problems it wrote down.</div><button class=b2 onclick="get('/admin/net','nc')">Run the internet check</button><div class=o id=nc></div></div>
 <div class=sec><h2>Test with another team's game</h2><div class=s>Follow any team's real game tonight to test the live tracking (3 letters, like TOR). The screen shows a red TEST tag until you switch back.</div>
-<input type=text id=tm placeholder="TOR" maxlength=3 style="width:90px"> <button onclick="cmd('team_'+(document.getElementById('tm').value||'').trim().toUpperCase())">Follow this team</button><button class=b2 onclick="cmd('team_NYI')">Back to the Islanders</button></div>
+<input type=text id=tm placeholder="TOR" maxlength=3 style="width:90px;text-transform:uppercase"> <button onclick="team($('tm').value)">Follow this team</button><button class=b2 onclick="team('NYI')">Back to the Islanders</button><div class=o id=tmo></div></div>
 <div class=sec><h2>Screen check</h2><div class=s>How the screen reports your fingers, and how smoothly the last goal video played.</div><button class=b2 onclick="get('/admin/touch','tc')">Check the screen</button><div class=o id=tc></div></div>
 <div class=sec><h2>The Pi</h2><button onclick="if(confirm('Restart the jumbotron now? The screen goes dark for about a minute.'))post('/admin/reboot','p')">Restart</button>
 <button class=b2 onclick="post('/admin/connect','p')">Set up remote access</button><button class=b2 onclick="get('/admin/status','p')">Remote access status</button><div class=o id=p></div></div>
 <p class=s><a href="/auth/logout">Sign out of this device</a></p>
 <script>
 const $=i=>document.getElementById(i),show=(i,t)=>{$(i).innerHTML=t};
+async function team(t){t=(t||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(t)){show('tmo','Type 3 letters, like TOR.');return;}
+ show('tmo','Sending '+t+' to the jumbotron…');try{const r=await fetch('/cmd/team_'+t,{method:'POST'});if(!r.ok){show('tmo','The jumbotron did not accept it. Is it on version 7.1 or newer?');return;}}catch(e){show('tmo','No answer from the jumbotron.');return;}
+ const t0=Date.now()/1000;for(let i=0;i<15;i++){await new Promise(z=>setTimeout(z,2000));try{const j=await (await fetch('/info',{cache:'no-store'})).json();
+  if(j.team===t&&j.team_at>t0){show('tmo',t==='NYI'?'✔ Confirmed: the jumbotron is following the Islanders again.':'✔ Confirmed: the jumbotron is now following '+t+'. It shows a red TEST · FOLLOWING '+t+' tag.');return;}}catch(e){}
+  show('tmo','Waiting for the jumbotron to switch… '+(30-2*i-2)+' s');}
+ show('tmo','The jumbotron has not confirmed after 30 seconds. Restart it under The Pi, then try again.');}
 async function cmd(c){show('c1','Sent.');try{const r=await fetch('/cmd/'+c,{method:'POST'});show('c1',r.ok?'Done: the jumbotron does it within 3 seconds.':'Did not work.')}catch(e){show('c1','No answer.')}}
 async function upd(){const f=$('zip').files[0];if(!f){show('u','Pick the zip file first.');return}show('u','Uploading…');const fd=new FormData();fd.append('zip',f);
  try{const r=await fetch('/update',{method:'POST',body:fd});show('u',r.ok?'Installed. The jumbotron reloads in about 15 seconds.':'That did not work: '+(await r.text()).replace(/<[^>]+>/g,' '));setTimeout(()=>fetch('/info').then(r=>r.json()).then(j=>$('ver').textContent=j.version).catch(()=>{}),15000)}catch(e){show('u','No answer from the jumbotron.')}}
@@ -982,7 +988,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                 saved = ''
                 try: saved = open(REPO_NAME_FILE).read().strip()
                 except Exception: pass
-                return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version(), 'github': saved or 'not found yet', 'address': nice_address() or ('http://' + my_ip() + ':8765')}), 'application/json')
+                return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version(), 'team': STATE.get('team', ''), 'team_at': STATE.get('team_at', 0), 'github': saved or 'not found yet', 'address': nice_address() or ('http://' + my_ip() + ':8765')}), 'application/json')
             if not self.local_only():  # the rest is only for the jumbotron screen itself
                 return self.send_bytes('Not available from other devices.', 'text/plain', 403)
             if p.path == '/cmd':
@@ -992,7 +998,9 @@ class H(http.server.SimpleHTTPRequestHandler):
                 if LEDS: LEDS.set_fx(lq.get('fx', [''])[0], lq.get('c', [''])[0])
                 return self.send_bytes('ok', 'text/plain')
             if p.path == '/mode':
-                STATE['mode'] = urllib.parse.parse_qs(p.query).get('m', ['?'])[0]; STATE['mode_at'] = time.time()
+                mq = urllib.parse.parse_qs(p.query)
+                STATE['mode'] = mq.get('m', ['?'])[0]; STATE['mode_at'] = time.time()
+                if mq.get('team'): STATE['team'] = ''.join(c for c in mq['team'][0] if c.isalpha())[:3].upper(); STATE['team_at'] = time.time()
                 return self.send_bytes('ok', 'text/plain')
             if p.path.startswith('/nhl/'):
                 rest = p.path[5:] + (('?' + p.query) if p.query else '')
@@ -1075,7 +1083,12 @@ class H(http.server.SimpleHTTPRequestHandler):
                 body, ct = fetch(u, 3600, referer='https://www.nhl.com/'); return self.send_bytes(body, 'application/json')
         except Exception as e:
             return self.send_bytes(str(e), 'text/plain', 502)
+        self._nocache = True  # program files: the browser must always ask for the newest copy (so an update shows without a restart)
         return super().do_GET()
+    def end_headers(self):
+        if getattr(self, '_nocache', False) and self.path.split('?')[0].rsplit('.', 1)[-1].lower() in ('html', 'js', 'css', 'json', 'txt', '') :
+            self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
         if path == '/air/key' and self.local_only():  # the logbook key, typed on the Pi itself

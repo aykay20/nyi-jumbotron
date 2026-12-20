@@ -1,7 +1,7 @@
-KANNER KREATIONS JUMBOTRON - version 7.0
+KANNER KREATIONS JUMBOTRON - version 7.1
 UPDATES INSTALL THEMSELVES: the Pi checks GitHub every hour, never during a game.
 KEYS ON THE PI'S KEYBOARD (while the jumbotron is showing):
-  T = test: replays the NYI @ COL game in about 4.5 minutes, with a TV timeout and a power play (or Test game in the touch menu)
+  T = test game (about 7.5 minutes): countdown, TV intro, live plays, real NHL goals with videos and 3D replays, intermission, win screen (or Test game in the touch menu)
   W = preview of the "Islanders win" celebration
   R = game recap of the last game: every goal's NHL video, one after another (Esc stops it)
   U = shows the address for updating from your computer
