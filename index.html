@@ -1161,8 +1161,8 @@ function playWin(dur){const sc={name:'win',dur:120};
 
 
 // game intro: when the countdown to the scheduled start reaches 0:00 (puck drop comes a few minutes later)
-function hypeLeft(){const g=S.next;if(!g)return 0;const ms=new Date(g.startTimeUTC).getTime()-Date.now();return ms>0&&ms<=HYPE_DROP*1000?ms/1000:0;}
-function checkHype(){const g=S.next;const hl=hypeLeft();if(hl>0&&g&&S.hypeFor!==g.id&&(S.mode==='pre'||S.mode==='next')){S.hypeFor=g.id;hypePlay(hl,14);}
+function hypeLeft(){const g=S.next;if(!g)return 0;const ms=new Date(g.startTimeUTC).getTime()-Date.now();return ms>0&&ms<=hypeLead()*1000?ms/1000:0;}
+function checkHype(){const g=S.next;const hl=hypeLeft();if(hl>0&&g&&S.hypeFor!==g.id&&(S.mode==='pre'||S.mode==='next')){S.hypeFor=g.id;hypeFull(hl);}
  // before each period: intro + the drop, when the screen's own countdown reaches 0:10
  if(S.mode==='int'&&S.game){const left=intLeft(),key=S.activeId+'-'+((S.game.pd&&S.game.pd.number)||1);if(left>0&&left<=10&&S.introPer!==key){S.introPer=key;playFileScene('intro','media/intro.mp4',10,0);hypePlay(left,8);}}}
 function checkIntro(){const g=S.next;if(!g)return;const st=new Date(g.startTimeUTC).getTime(),now=Date.now();
@@ -1542,10 +1542,10 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
   if(!S.scene){if(S.mode!==lastMode){lastMode=S.mode;modeAt=now;}const mt=now-modeAt;
    if(S.mode==='live'){const G=S.game;if(S.so&&G.pd&&G.pd.periodType==='SO')liveShootout(G,now-S.soNewAt);else TPL.A(Object.assign({lt:mt},G,{clock:lastMinute(G)}),S.feedAt?now-S.feedAt:mt);}
    else if((S.mode==='pre'||S.mode==='next')&&hypeLeft()>0)hypeCountdown(mt,hypeLeft());
-   else if(S.mode==='pre')rotate([[12,nextCard],[10,matchupCard],[10,featuredCard],[10,leadersCard]],mt);
+   else if(S.mode==='pre')rotate([[12,nextCard],[10,matchupCard],[12,seasonH2HCard],[10,last10Card],[12,seasonSeriesCard],[10,featuredCard],[10,leadersCard]],mt);
    else if(S.mode==='int'){loadRightRail();rotate([[12,periodRecapCard],[10,gameStatsCard],[12,shotMapCard],[12,hitMapCard],[12,gameLeadersCard],[12,seasonH2HCard],[10,last10Card],[12,seasonSeriesCard],[10,scoresCard]],mt);intBanner();}
    else if(S.mode==='final'){ensureStars();rotate(S.stars&&S.starsFor===lastGameId()?[[16,finalCard],[16,threeStarsCard],[10,gameStatsCard],[10,scoresCard],[10,standingsCard]]:[[16,finalCard],[10,gameStatsCard],[10,scoresCard],[10,standingsCard]],mt);}
-   else if(S.mode==='next')rotate([[14,nextCard],[10,featuredCard],[10,leadersCard],[10,standingsCard],[10,scoresCard]],mt);
+   else if(S.mode==='next')rotate(S.next&&new Date(S.next.startTimeUTC)-Date.now()<24*3600e3?[[14,nextCard],[10,matchupCard],[12,seasonH2HCard],[10,last10Card],[12,seasonSeriesCard],[10,featuredCard],[10,leadersCard]]:[[14,nextCard],[10,featuredCard],[10,leadersCard],[10,standingsCard],[10,scoresCard]],mt);
    else if(DEMO)waitCard(mt,'JUMBOTRON v3.3','PRESS  ▶ START TEST  BELOW');
    else waitCard(mt,'KANNER KREATIONS','CONNECTING TO THE NHL');
    if(TEST){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T('TEST  ·  REPLAY',W-90,27,'900 15px BS',WHITE,'center',2);}
@@ -1637,8 +1637,10 @@ function gameLeadersCard(t){const G=S.game,pb=S.pbp;infoFrame(t,'GAME LEADERS',G
    x.fillStyle='rgba(0,0,0,.4)';x.fillRect(bx,y,422,108);x.fillStyle=ORANGE;x.fillRect(bx,y,6,108);T(lab,bx+22,y+30,'800 16px BS','rgba(255,255,255,.75)','left',4);
    if(best){T(pNm(best.id),bx+22,y+68,'900 28px BS',WHITE,'left',1);const sb=sub(best);if(sb)T(sb,bx+22,y+94,'800 15px BS','rgba(255,255,255,.8)','left',2);T(String(best[k0]),bx+402,y+82,'900 60px BS',ORANGE,'right',1);}
    else T('—',bx+22,y+72,'900 28px BS','rgba(255,255,255,.6)','left');});});x.globalAlpha=1;}
+// the two teams of the game on now, or of the next game (pregame 'tale of the tape')
+function pairG(){if(S.game)return S.game;const g=S.next;return g?{away:{ab:ab(g.awayTeam)},home:{ab:ab(g.homeTeam)}}:null;}
 // 5) season head-to-head, from the standings (plus power play / penalty kill if the NHL's game page has them)
-function seasonH2HCard(t){const G=S.game;infoFrame(t,'SEASON HEAD TO HEAD','');if(!G)return;const A=G.away.ab,Hm=G.home.ab,ra=standRow(A),rh=standRow(Hm);if(!ra||!rh){T('LOADING…',W/2,H/2,'900 30px BS',WHITE,'center',3);return;}
+function seasonH2HCard(t){const G=pairG();infoFrame(t,'SEASON HEAD TO HEAD','');if(!G)return;const A=G.away.ab,Hm=G.home.ab,ra=standRow(A),rh=standRow(Hm);if(!ra||!rh){T('LOADING…',W/2,H/2,'900 30px BS',WHITE,'center',3);return;}
  const all=((INFO.stand&&INFO.stand.standings)||[]);const rank=(f,hi)=>ab0=>{const v=f(standRow(ab0));return 1+all.filter(r=>hi?f(r)>v:f(r)<v).length;};
  const gpg=r=>r.gamesPlayed?r.goalFor/r.gamesPlayed:0,gag=r=>r.gamesPlayed?r.goalAgainst/r.gamesPlayed:0,pct=r=>r.pointPctg||0;
  const rows=[['RECORD',recStr(ra),recStr(rh),null],['POINTS',ra.points,rh.points,rank(r=>r.points,true)],['POINTS %',(pct(ra)*100).toFixed(1)+'%',(pct(rh)*100).toFixed(1)+'%',rank(pct,true)],
@@ -1653,18 +1655,18 @@ function seasonH2HCard(t){const G=S.game;infoFrame(t,'SEASON HEAD TO HEAD','');i
   if(rk){T(ORD(rk(A)),300,y+30,'800 14px BS',ORANGE,'left',1);T(ORD(rk(Hm)),W-300,y+30,'800 14px BS',ORANGE,'right',1);}});x.globalAlpha=1;
  T('ORANGE  =  RANK IN THE NHL',W/2,H-62,'800 13px BS','rgba(255,255,255,.6)','center',3);}
 // 6) last 10 games of both teams, from the standings
-function last10Card(t){const G=S.game;infoFrame(t,'LAST 10 GAMES','');if(!G)return;
+function last10Card(t){const G=pairG();infoFrame(t,'LAST 10 GAMES','');if(!G)return;
  [[G.away.ab,262],[G.home.ab,W-262]].forEach(([tm,cx],i)=>{const r=standRow(tm),a=k(t,.25+i*.15,.45,o3);x.globalAlpha=a;logo(tm,cx,190,60);
   const n=th(tm).name,fs=Math.min(36,36*380/TW(n,'900 36px BS',2));T(n,cx,290,`900 ${fs}px BS`,WHITE,'center',2);
   if(r){T(`${r.l10Wins}-${r.l10Losses}-${r.l10OtLosses}`,cx,380,'900 72px BS',ORANGE,'center',2);T('W-L-OTL IN THE LAST 10',cx,410,'800 15px BS','rgba(255,255,255,.75)','center',3);
    const sk=(r.streakCode||'')+(r.streakCount||'');if(sk){x.fillStyle='rgba(0,0,0,.45)';x.fillRect(cx-120,440,240,48);T('STREAK  '+sk,cx,473,'900 24px BS',WHITE,'center',3);}}});x.globalAlpha=1;}
 // 7) the season series between these two teams, from the team's schedule
-function seasonSeriesCard(t){const G=S.game;infoFrame(t,'SEASON SERIES','');if(!G)return;const A=G.away.ab,Hm=G.home.ab;
+function seasonSeriesCard(t){const G=pairG();infoFrame(t,'SEASON SERIES','');if(!G)return;const A=G.away.ab,Hm=G.home.ab;
  const gs=((S.sched&&S.sched.games)||[]).filter(g=>{const a=ab(g.awayTeam),h=ab(g.homeTeam);return ((a===A&&h===Hm)||(a===Hm&&h===A))&&g.gameType===2;}).sort((a,b)=>new Date(a.startTimeUTC)-new Date(b.startTimeUTC));
- const fin=gs.filter(g=>['FINAL','OFF'].includes(g.gameState)),w={[A]:0,[Hm]:0};fin.forEach(g=>{const as=g.awayTeam.score,hs=g.homeTeam.score;w[as>hs?ab(g.awayTeam):ab(g.homeTeam)]++;});
+ const curId=S.activeId||(S.next&&S.next.id);const fin=gs.filter(g=>['FINAL','OFF'].includes(g.gameState)&&g.id!==curId),w={[A]:0,[Hm]:0};fin.forEach(g=>{const as=g.awayTeam.score,hs=g.homeTeam.score;w[as>hs?ab(g.awayTeam):ab(g.homeTeam)]++;});
  logo(A,300,140,30);logo(Hm,W-300,140,30);T(String(w[A]),400,160,'900 64px BS',WHITE,'center',1);T(String(w[Hm]),W-400,160,'900 64px BS',WHITE,'center',1);T('WINS',W/2,154,'800 18px BS','rgba(255,255,255,.75)','center',4);
  if(!gs.length){T('FIRST MEETING THIS SEASON',W/2,320,'900 28px BS',WHITE,'center',3);return;}
- gs.slice(0,6).forEach((g,i)=>{const y=212+i*54,a=k(t,.3+i*.08,.4,o3);x.globalAlpha=a;const d=new Date(g.startTimeUTC),done=['FINAL','OFF'].includes(g.gameState),live=g.id===S.activeId;
+ gs.slice(0,6).forEach((g,i)=>{const y=212+i*54,a=k(t,.3+i*.08,.4,o3);x.globalAlpha=a;const d=new Date(g.startTimeUTC),live=g.id===curId,done=!live&&['FINAL','OFF'].includes(g.gameState);
   x.fillStyle=live?'rgba(248,101,33,.85)':'rgba(0,0,0,.4)';x.fillRect(150,y,W-300,46);
   T(d.toLocaleDateString('en-US',{month:'short',day:'numeric'}).toUpperCase(),172,y+31,'800 18px BS',WHITE,'left',2);
   const pt=(g.gameOutcome&&g.gameOutcome.lastPeriodType)||'',tag=pt==='OT'?' / OT':pt==='SO'?' / SO':'';
@@ -1675,7 +1677,14 @@ async function loadRightRail(){const id=S.activeId;if(!id||(S.rr&&S.rr.id===id&&
 // ===== HYPE MUSIC + PREGAME DANCING LOGO (Dec 20) =====
 // The song's big drop is at 2:08.05. It starts 2:08 before game time so the drop lands exactly at 0:00,
 // and again 10 seconds before each period so the drop hits as the period starts.
-const HYPE_DROP=128.05;let HYPE=null,HYPE_OK=false;fetch(BASE+'sounds/hype.mp3',{method:'HEAD'}).then(r=>{HYPE_OK=r.ok;}).catch(()=>{});
+const HYPE_DROP=128.05;let HYPE=null,HYPE_OK=false,HYPE_LEN=195.5;const INTRO_LEN=10;
+fetch(BASE+'sounds/hype.mp3',{method:'HEAD'}).then(r=>{HYPE_OK=r.ok;if(r.ok){const a=new Audio();a.preload='metadata';a.onloadedmetadata=()=>{if(a.duration>20)HYPE_LEN=a.duration;};a.src=BASE+'sounds/hype.mp3';}}).catch(()=>{});
+// Dec 20 (3): before the game the WHOLE song plays: it starts with the spinning logo, keeps going through the 10-second TV intro,
+// and ends as the intro lands on the arena. So it starts (song length - 10 s) before game time: 3:05 for Time To Say Goodbye.
+function hypeLead(){return Math.max(30,HYPE_LEN-INTRO_LEN);}
+function hypeFull(left){if(!HYPE_OK)return;try{hypeStop();ac();const a=new Audio(BASE+'sounds/hype.mp3');HYPE=a;const startAt=Math.max(0,hypeLead()-left);
+ a.addEventListener('loadedmetadata',()=>{try{a.currentTime=startAt;}catch(e){}},{once:true});a.play().catch(e=>noteProblem('hype music did not play: '+(e&&e.name||e)));
+ a.onended=()=>{if(HYPE===a)HYPE=null;};}catch(e){}}
 function hypePlay(toDrop,tail=12){if(!HYPE_OK)return;try{hypeStop();ac();const a=new Audio(BASE+'sounds/hype.mp3');HYPE=a;const startAt=Math.max(0,HYPE_DROP-toDrop);
  a.addEventListener('loadedmetadata',()=>{try{a.currentTime=startAt;}catch(e){}},{once:true});a.play().catch(e=>noteProblem('hype music did not play: '+(e&&e.name||e)));
  const t0=performance.now();a._iv=setInterval(()=>{const el=(performance.now()-t0)/1000,end=toDrop+tail;if(el>end){a.volume=Math.max(0,a.volume-.06);if(a.volume<=.01)hypeStop();}},100);}catch(e){}}
@@ -1684,8 +1693,10 @@ function hypeCountdown(t,left){const g=x.createRadialGradient(W/2,H/2,40,W/2,H/2
  const bpm=128,beat=Math.pow(1-((t*bpm/60)%1),3);
  x.save();x.globalAlpha=.12+.1*beat;for(let i=-H;i<W;i+=60){x.fillStyle=ORANGE;x.beginPath();x.moveTo(i+((t*80)%60),0);x.lineTo(i+22+((t*80)%60),0);x.lineTo(i+22+H+((t*80)%60),H);x.lineTo(i+H+((t*80)%60),H);x.fill();}x.restore();
  const sway=Math.sin(t*2.1)*26,hop=Math.abs(Math.sin(t*Math.PI*bpm/60))*-14;
- flipLogo(W/2+sway,200+hop,330+50*beat,t*2.2,t);
- const txt=mmss(left),fs=200,ps=1+.06*beat;x.save();x.translate(W/2,H-70);x.scale(ps,ps);
+ // Dec 20 (2): the real team logo, big, spinning like a coin; its back is the same logo mirrored (no orange tint)
+ {const ang=t*2.2,c=Math.cos(ang),R=165+14*beat;x.save();x.translate(W/2+sway,228+hop);x.scale(Math.abs(c)<.03?.03*Math.sign(c||1):c,1);
+  x.shadowColor='rgba(0,0,0,.55)';x.shadowBlur=30;logo(TEAM,0,0,R);x.restore();}
+ const txt=mmss(left),fs=150,ps=1+.05*beat;x.save();x.translate(W/2,H-42);x.scale(ps,ps);
  x.save();x.shadowColor='rgba(0,0,0,.8)';x.shadowBlur=24;T(txt,0,0,`900 ${fs}px BS`,left<10.5?ORANGE:WHITE,'center',4);x.restore();x.restore();
  T('GAME TIME',W/2,40,'900 26px BS','rgba(255,255,255,.85)','center',10);}
 

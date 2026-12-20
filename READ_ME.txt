@@ -1,4 +1,4 @@
-KANNER KREATIONS JUMBOTRON - version 7.2
+KANNER KREATIONS JUMBOTRON - version 7.3
 UPDATES INSTALL THEMSELVES: the Pi checks GitHub every hour, never during a game.
 KEYS ON THE PI'S KEYBOARD (while the jumbotron is showing):
   T = test game (about 7.5 minutes): countdown, TV intro, live plays, real NHL goals with videos and 3D replays, intermission, win screen (or Test game in the touch menu)
