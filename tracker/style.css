@@ -25,6 +25,7 @@ button[aria-pressed=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}
 .card{position:absolute;inset:0;animation:cin .6s cubic-bezier(.2,.8,.2,1) both}
 @keyframes cin{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
 .pdots{position:absolute;left:0;right:0;bottom:16px;display:flex;justify-content:center;gap:8px;pointer-events:none}
+.pdots .pd{padding:16px 3px 14px;margin:-16px -3px -14px;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pdots i{width:28px;height:4px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden;display:block}
 .pdots i.on b{display:block;height:100%;background:currentColor;animation:fill var(--dur,7s) linear both}
 .pdots i.done{background:currentColor;opacity:.6}

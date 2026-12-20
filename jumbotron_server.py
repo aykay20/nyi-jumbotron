@@ -10,22 +10,35 @@ IMG_HOSTS = ('assets.nhle.com',)
 PPT_HOSTS = ('wsr.nhle.com',)
 CACHE = {}; LOCK = threading.Lock()
 
-def fetch(url, ttl, referer=None):
+_POOL = None
+def _get(url, h, deadline):
+    # one request with a HARD time limit: DNS, connect and the whole download together (a stuck request froze the screen on Dec 19)
+    global _POOL
+    import concurrent.futures
+    if _POOL is None: _POOL = concurrent.futures.ThreadPoolExecutor(max_workers=16)
+    def go():
+        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=8) as r:
+            return r.read(), r.headers.get('Content-Type', 'application/octet-stream')
+    fut = _POOL.submit(go)
+    try: return fut.result(timeout=deadline)
+    except concurrent.futures.TimeoutError: raise TimeoutError('timed out after %d s' % deadline)
+
+def fetch(url, ttl, referer=None, deadline=12, stale=0):
     now = time.time()
     with LOCK:
         hit = CACHE.get(url)
         if hit and now - hit[0] < ttl: return hit[1], hit[2]
     h = {'User-Agent': 'Mozilla/5.0 (KannerKreationsJumbotron/3)'}
     if referer: h['Referer'] = referer; h['Origin'] = referer.rstrip('/')
-    req = urllib.request.Request(url, headers=h)
-    with urllib.request.urlopen(req, timeout=12) as r:
-        body = r.read(); ctype = r.headers.get('Content-Type', 'application/octet-stream')
+    try: body, ctype = _get(url, h, deadline)
+    except Exception:
+        if hit and stale and now - hit[0] < stale: return hit[1], hit[2]  # NHL hiccup: hand back the last answer instead of nothing
+        raise
     with LOCK:
         CACHE[url] = (now, body, ctype)
         if len(CACHE) > 400:
             for k in sorted(CACHE, key=lambda k: CACHE[k][0])[:100]: CACHE.pop(k, None)
     return body, ctype
-
 
 BC_ACCT = '6415718365001'
 BC_CONFIGS = ['https://players.brightcove.net/6415718365001/EXtG1xJ7H_default/config.json',
@@ -83,7 +96,7 @@ def clip_local(vid, src):
 # Plane and route facts: adsbdb.com. Airline logos: Soaring Symbols on the jsDelivr CDN, saved on the Pi after the first download.
 ADSBFI = os.environ.get('JUMBO_ADSBFI', 'https://opendata.adsb.fi/api/')
 ADSBDB = os.environ.get('JUMBO_ADSBDB', 'https://api.adsbdb.com/v0/')
-LOGO_CDN = os.environ.get('JUMBO_LOGOS', 'https://cdn.jsdelivr.net/npm/soaring-symbols@0.6.5/dist/airlines/')
+LOGO_CDN = os.environ.get('JUMBO_LOGOS', 'https://cdn.jsdelivr.net/npm/soaring-symbols@0.6.6/dist/airlines/')
 PHOTO_HOSTS = tuple(os.environ.get('JUMBO_PHOTO_HOSTS', 'airport-data.com').split(','))
 LOGO_DIR = os.path.join(HERE, 'tracker_cache', 'logos')
 AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0, 'geo_next': 0.0, 'geo_pause': 0.0}
@@ -883,6 +896,11 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <button class=b2 onclick="cmd('night_on')">☾ Night mode on</button><button class=b2 onclick="cmd('night_off')">☀ Night mode off</button><div class=o id=c1></div></div>
 <div class=sec><h2>Update</h2><input type=file id=zip accept=".zip"> <button onclick="upd()">Update</button><div class=o id=u></div>
 <div class=s>Updates also install by themselves within an hour. This is for when you don't want to wait.</div></div>
+<div class=sec><h2>Your sounds</h2><p style="opacity:.75;margin:4px 0 8px">Pick an MP3 from your computer and click Save. It is saved on the Pi only. The jumbotron uses it from the next restart of the screen (about 15 seconds).</p>
+<div>Hype music (big drop at 2:08): <input type=file id=s_hype accept=".mp3,audio/mpeg"> <button onclick="sup('hype')">Save</button></div>
+<div>Period-end buzzer: <input type=file id=s_period_end accept=".mp3,audio/mpeg"> <button onclick="sup('period_end')">Save</button></div>
+<div class=o id=su></div></div>
+<div class=sec><h2>Sound test</h2><p style="opacity:.75;margin:4px 0 8px">Plays one sound on the jumbotron's speaker. If you hear nothing, the Internet check lists what went wrong.</p><button onclick="cmd('snd_horn')">Goal horn</button><button onclick="cmd('snd_opp')">Opponent goal sound</button><button onclick="cmd('snd_period')">Period-end sound</button><button onclick="cmd('snd_song')">Win song</button></div>
 <div class=sec><h2>Goal video + 3D replay check</h2><button onclick="chk()">Run the check</button><button class=b2 onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div>
 <div class=sec><h2>Follow a flight</h2><input type=text id=fl placeholder="B6 123"> <button onclick="fol()">Follow</button><button class=b2 onclick="unf()">Stop following</button><div class=o id=f></div></div>
 <div class=sec><h2>Watch-list photo (private)</h2><div class=s>Shown on the card when that plane flies. It stays on this Pi only: never on GitHub, never in updates.</div>
@@ -906,6 +924,7 @@ async function team(t){t=(t||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(t)){
   if(j.team===t&&j.team_at>t0){show('tmo',t==='NYI'?'✔ Confirmed: the jumbotron is following the Islanders again.':'✔ Confirmed: the jumbotron is now following '+t+'. It shows a red TEST · FOLLOWING '+t+' tag.');return;}}catch(e){}
   show('tmo','Waiting for the jumbotron to switch… '+(30-2*i-2)+' s');}
  show('tmo','The jumbotron has not confirmed after 30 seconds. Restart it under The Pi, then try again.');}
+async function sup(k){const f=document.getElementById('s_'+k).files[0];if(!f){show('su','Pick the MP3 file first.');return;}show('su','Sending '+f.name+'…');try{const r=await fetch('/hub/sound?slot='+k,{method:'POST',body:f});if(r.ok){show('su','Saved '+f.name+'. Restarting the screen…');fetch('/cmd/reload',{method:'POST'}).catch(()=>{});}else show('su','Did not work: '+await r.text())}catch(e){show('su','No answer from the jumbotron.')}}
 async function cmd(c){show('c1','Sent.');try{const r=await fetch('/cmd/'+c,{method:'POST'});show('c1',r.ok?'Done: the jumbotron does it within 3 seconds.':'Did not work.')}catch(e){show('c1','No answer.')}}
 async function upd(){const f=$('zip').files[0];if(!f){show('u','Pick the zip file first.');return}show('u','Uploading…');const fd=new FormData();fd.append('zip',f);
  try{const r=await fetch('/update',{method:'POST',body:fd});show('u',r.ok?'Installed. The jumbotron reloads in about 15 seconds.':'That did not work: '+(await r.text()).replace(/<[^>]+>/g,' '));setTimeout(()=>fetch('/info').then(r=>r.json()).then(j=>$('ver').textContent=j.version).catch(()=>{}),15000)}catch(e){show('u','No answer from the jumbotron.')}}
@@ -1005,10 +1024,11 @@ class H(http.server.SimpleHTTPRequestHandler):
             if p.path.startswith('/nhl/'):
                 rest = p.path[5:] + (('?' + p.query) if p.query else '')
                 try:
-                    body, ct = fetch(NHL + rest, 3); NETSTATE['nhl_ok'] = time.time(); return self.send_bytes(body, ct)
+                    body, ct = fetch(NHL + rest, 3, deadline=10); NETSTATE['nhl_ok'] = time.time(); return self.send_bytes(body, ct)
                 except Exception as e:
                     why = net_reason(e); problem('NHL ' + rest.split('/')[0] + ': ' + why)
                     return self.send_bytes(why, 'text/plain', 502)
+            if p.path == '/ping': return self.send_bytes('ok', 'text/plain')
             if p.path == '/problem':
                 problem('screen: ' + urllib.parse.parse_qs(p.query).get('m', [''])[0][:300]); return self.send_bytes('ok', 'text/plain')
             if p.path == '/img':
@@ -1185,9 +1205,20 @@ class H(http.server.SimpleHTTPRequestHandler):
                 if os.path.splitext(name)[0].upper() == reg: os.remove(os.path.join(PRIVATE_DIR, name))
             with open(os.path.join(PRIVATE_DIR, reg + ext), 'wb') as f: f.write(data)
             return self.send_bytes('ok', 'text/plain')
+        if path == '/hub/sound':
+            # AK's own sound files (hype music, period-end buzzer, anthems): saved on the Pi only, never in GitHub or the zips
+            slot = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('slot', [''])[0]
+            if slot not in ('hype', 'period_end', 'anthem_us', 'anthem_ca'): return self.send_bytes('Unknown sound.', 'text/plain', 400)
+            n = int(self.headers.get('Content-Length') or 0)
+            if n <= 0 or n > 25 * 1024 * 1024: return self.send_bytes('Pick an MP3 under 25 MB.', 'text/plain', 400)
+            data = self.rfile.read(n)
+            if not (data[:3] == b'ID3' or (data[0] == 0xFF and (data[1] & 0xE0) == 0xE0)): return self.send_bytes('That is not an MP3 file.', 'text/plain', 400)
+            os.makedirs(os.path.join(HERE, 'sounds'), exist_ok=True)
+            with open(os.path.join(HERE, 'sounds', slot + '.mp3'), 'wb') as f: f.write(data)
+            return self.send_bytes('ok', 'text/plain')
         if path.startswith('/cmd/'):
             c = path[5:]
-            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
+            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'reload') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
             CMD['id'] += 1; CMD['cmd'] = c
             return self.send_bytes('ok', 'text/plain')
         if path != '/update': return self.send_bytes('no', 'text/plain', 404)
@@ -1238,9 +1269,19 @@ def auto_update_loop():
             pass
         time.sleep(3600)
 
+def start_watchdog():
+    # the watchdog runs on its own, so it can restart this helper if it ever gets stuck
+    w = os.path.join(HERE, 'watchdog.py')
+    if os.environ.get('JUMBO_NO_WATCHDOG') or not os.path.isfile(w): return
+    try:
+        import subprocess
+        subprocess.Popen([sys.executable, w], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e: problem('could not start the watchdog: %s' % e)
+
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = True; allow_reuse_address = True
 if __name__ == '__main__':
     if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': threading.Thread(target=auto_update_loop, daemon=True).start()
     threading.Thread(target=track_loop, daemon=True).start()
+    if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': start_watchdog()
     threading.Thread(target=lambda: (time.sleep(20), repo_name()), daemon=True).start()
     S(('0.0.0.0', 8765), H).serve_forever()

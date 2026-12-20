@@ -157,6 +157,10 @@ function facts(p){
   const pvt=!ar&&!cat&&!p.mil&&(/^N\d/.test(p.cs)||!p.cs||p.cs===p.r.replace('-',''));
   const regC=(ar&&ar.airline&&ar.airline.icao&&REGIONAL[ar.airline.icao])?ar.airline.icao:(REGIONAL[pre]?pre:'');
   let al=(regC&&REGIONAL[regC][1])||(ar&&ar.airline&&ar.airline.name)||(cat&&cat.name)||(p.mil?'Military':pvt?'Private plane':(ac&&ac.registered_owner)||'Unknown airline');
+  // Dec 20: airlines the free logo set doesn't have get their own badge (Republic flies for Delta, United and American; Amazon's planes fly under other airlines' call signs)
+  const opIcao=(ar&&ar.airline&&ar.airline.icao)||pre;let custom=pvt?'PVT':'';
+  if(opIcao==='RPA'){al='Republic Airways';custom='RPA';}
+  else if(/amazon/i.test((ac&&ac.registered_owner)||'')||/^Prime Air$/i.test((ar&&ar.airline&&ar.airline.name)||'')){al='Amazon Air';custom='AMZ';}
   const iata=(ar&&ar.airline&&ar.airline.iata)||(cat&&cat.iata)||'';
   let fn='';
   if(ar&&ar.callsign_iata&&iata&&ar.callsign_iata.startsWith(iata))fn=ar.callsign_iata.slice(iata.length);
@@ -186,7 +190,7 @@ function facts(p){
   const heavy=HEAVY.test(icaoType)||p.cat==='A5';
   const rare=p.mil||p.interesting||RARE.test(icaoType);
   const color=(cat&&cat.branding&&cat.branding.primary_color)||(p.mil?'#2d3b2a':'#3c4656');
-  return{p,hex:p.hex,al,code,fn,cs:p.cs||p.r||p.hex.toUpperCase(),cat,pvt,mil:p.mil,heavy,rare,o,d,from:ap(o),to:ap(d),fc:city(o),tc:city(d),
+  return{p,hex:p.hex,al,custom,code,fn,cs:p.cs||p.r||p.hex.toUpperCase(),cat,pvt,mil:p.mil,heavy,rare,o,d,from:ap(o),to:ap(d),fc:city(o),tc:city(d),
    type,icaoType,tail:(ac&&ac.registration)||p.r||'',photo:ac&&(ac.url_photo||ac.url_photo_thumbnail)||'',ps:(()=>{const I=INFO[p.hex];return I&&I.ps&&nowMs()-I.t<24*3600e3?I.ps:null})(),
    alt:p.alt,gs:p.gs,hdg:p.trk,vr:p.vr,sq:p.sq,dist,pos:P,prog,tripTxt,status,ground:p.ground,color,emerg:status.startsWith('Emergency')||/^7[567]00$/.test(p.sq),
    team:isTeam(p.hex),watch:watchOf(p),
@@ -208,7 +212,13 @@ let pinned=null; // a plane the alert asked to show first
 function cyc(){let L=nearHome();if(pinned){const pp=PL.get(pinned);if(pp&&!L.includes(pp))L=[pp,...L];}return L}
 
 /* ---------- logos and photos ---------- */
+// Badges drawn here for airlines the free logo set doesn't cover: plain name badges in the airline's colors (not their real logos), and a private-jet picture
+const CUSTOM_BADGE={
+ RPA:s=>`<svg width="${s}" height="${s}" viewBox="0 0 100 100" role="img" aria-label="Republic Airways"><rect width="100" height="100" rx="12" fill="#0b2a5b"/><text x="50" y="46" text-anchor="middle" textLength="80" lengthAdjust="spacingAndGlyphs" font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="21" fill="#fff">REPUBLIC</text><path d="M16 58 L84 54" stroke="#c8102e" stroke-width="5" stroke-linecap="round"/><text x="50" y="80" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="700" font-size="13" fill="#c9d3e6" textLength="60" lengthAdjust="spacingAndGlyphs">AIRWAYS</text></svg>`,
+ AMZ:s=>`<svg width="${s}" height="${s}" viewBox="0 0 100 100" role="img" aria-label="Amazon Air"><rect width="100" height="100" rx="12" fill="#232f3e"/><text x="50" y="50" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="23" fill="#fff" textLength="78" lengthAdjust="spacingAndGlyphs">AMAZON</text><text x="50" y="74" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="18" fill="#ff9900" letter-spacing="3">AIR</text></svg>`,
+ PVT:s=>`<svg width="${s}" height="${s}" viewBox="0 0 100 100" role="img" aria-label="Private jet"><rect width="100" height="100" rx="12" fill="#1c2433"/><g transform="translate(50 46) rotate(-20)" fill="#e8edf5"><path d="M-36 2 C-36 -3 -30 -5 -22 -5 L26 -4 C34 -4 40 -1 40 2 C40 5 34 7 26 7 L-22 7 C-30 7 -36 6 -36 2Z"/><path d="M-4 -4 L-16 -24 L-8 -24 L10 -4Z"/><path d="M-4 6 L-16 24 L-8 24 L10 6Z"/><path d="M-30 -3 L-38 -15 L-32 -15 L-22 -4Z"/><rect x="-26" y="-9" width="12" height="5" rx="2.5" fill="#9aa5b4"/></g><text x="50" y="88" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="13" fill="#f47a2a" textLength="58" lengthAdjust="spacingAndGlyphs">PRIVATE</text></svg>`};
 function logoHTML(f,s){
+  if(f.custom&&CUSTOM_BADGE[f.custom])return `<div class="logo" style="width:${s}px;height:${s}px;border-radius:${s*.12}px">${CUSTOM_BADGE[f.custom](s)}</div>`;
   const c=f.cat,a=c&&c.assets||{};
   const kind=a.icon&&a.icon.color?'icon':a.logo&&a.logo.color?'logo':'';
   const fb=badge(f,s);
@@ -221,7 +231,7 @@ function drawnPlane(f,w,h){return `<svg width="${w}" height="${h}" viewBox="0 0 
  <rect width="330" height="186" fill="#6f9fd8"/><rect y="110" width="330" height="76" fill="#a9c8ec"/>
  <g transform="translate(18 52)"><path d="M20 52 C10 52 4 58 4 62 C4 68 14 72 30 72 L262 72 C282 72 294 66 294 60 C294 52 280 48 262 48 L40 48 Z" fill="${f.mil?'#8a9488':'#f4f6f9'}"/>
  <path d="M30 50 L8 6 L34 6 L66 48 Z" fill="${esc(f.color)}"/><path d="M120 66 L150 100 L176 100 L162 66Z" fill="#d9dee5"/><rect x="134" y="78" width="40" height="16" rx="8" fill="#9aa5b4"/>
- <path d="M40 66 L270 66" stroke="${esc(f.color)}" stroke-width="3"/></g></svg>`}
+ <path d="M40 66 L270 66" stroke="${esc(f.color)}" stroke-width="3"/>${f.pvt?'<rect x="44" y="40" width="46" height="14" rx="7" fill="#c9d0db"/><path d="M262 56 L294 52" stroke="#c9d0db" stroke-width="5"/>':''}</g>${f.pvt?'<text x="165" y="170" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="20" fill="#1c2433" letter-spacing="3">PRIVATE JET</text>':''}</svg>`}
 function photoHTML(f,w,h,cap){
   if(f.ps&&!f.watch){const by=f.ps.by?esc(f.ps.by):'unknown';  // Planespotters: photographer named next to the photo, photo is a plain link to its page
    return `<div class="photo" style="width:${w}px;flex:none"><a href="${esc(f.ps.link)}" class="pslink"><img src="${esc(f.ps.src)}" width="${w}" height="${h}" style="object-fit:cover" alt="Photo of ${esc(f.tail||'the plane')} by ${by}" data-fb="${esc(encodeURIComponent(drawnPlane(f,w,h)))}"></a>${cap?`<div style="font-size:12px;color:#b9c6e4;margin-top:5px;line-height:1.3">Photo: ${by} · Planespotters.net</div>`:''}</div>`;}
@@ -235,7 +245,7 @@ document.addEventListener('error',e=>{const t=e.target;if(t&&t.tagName==='IMG'&&
 
 /* ---------- table mode cards ---------- */
 let idx=0,timer=null;
-function dots(col){const L=cyc();if(L.length>14)return `<div class="pdots" style="color:${col}"><i class="on" style="width:120px"><b></b></i></div>`;return `<div class="pdots" style="color:${col}">${L.map((_,i)=>`<i class="${i===idx?'on':i<idx?'done':''}"><b></b></i>`).join('')}</div>`}
+function dots(col){const L=cyc();if(L.length>14)return `<div class="pdots" style="color:${col}"><i class="on" style="width:120px"><b></b></i></div>`;return `<div class="pdots" style="color:${col}">${L.map((_,i)=>`<span class="pd" data-dot="${i}"><i class="${i===idx?'on':i<idx?'done':''}"><b></b></i></span>`).join('')}</div>`}
 function stats4(f){return[['HEIGHT',f.ground?'ON THE GROUND':U.alt(f.alt)],['SPEED',U.spd(f.gs)],['FROM THE HOUSE',U.dist(f.dist)],['HEADING',dir(f.hdg)]]}
 const credit=`<div class="credit">Live planes: <a href="https://adsb.fi">adsb.fi</a> · plane facts: adsbdb.com</div>`;
 const routeBig=(code,city,al)=>`<div style="text-align:${al}"><div style="font-family:'Barlow Condensed';font-weight:800;font-size:${code.length>4?84:S.icao?100:116}px;line-height:.9">${esc(code)}</div><div style="font-size:18px;color:#b9c6e4;font-weight:600">${esc(city)}</div></div>`;
@@ -994,6 +1004,8 @@ function render(soft){
   const b=view.querySelector('.pdots i.on b');if(b)b.style.animationDelay=-(performance.now()-cardAt)+'ms';
 }
 function wire(){
+  // Dec 20: tap a bar to jump to that plane; tapping the one that is showing starts its time over (the cards keep sliding after)
+  view.querySelectorAll('.pdots .pd[data-dot]').forEach(el=>el.onclick=e=>{e.stopPropagation();const i=+el.dataset.dot;if(i>=0&&i<cyc().length){idx=i;render();}});
   view.querySelectorAll('[data-act]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.act;
     if(a==='set'){showSet=true}else if(a==='done'){showSet=false}
     else if(a==='map'){alertBack=null;S.mode='map';sel=null;saveCfg();render();fitHome();poll();return}
