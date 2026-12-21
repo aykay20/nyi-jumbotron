@@ -21,6 +21,14 @@ def set_fx(fx, color=None):
     if fx == 'alert':  # flight tracker alert: flashes for 8 seconds in the chosen color (red unless told otherwise)
         try: STATE['color'] = tuple(int(color[i:i + 2], 16) for i in (0, 2, 4)) if color and len(color) == 6 else RED
         except ValueError: STATE['color'] = RED
+try:
+    import power_watch as _POWER   # once the supply has dipped, the lights run dimmer to stay inside the 3 A budget
+except Exception:
+    _POWER = None
+def _cap():
+    if strip and _POWER:
+        try: strip.setBrightness(_POWER.led_cap(BRIGHT))
+        except Exception: pass
 def _px(i, c, k=1.0):
     strip.setPixelColor(i, Color(int(c[0] * k), int(c[1] * k), int(c[2] * k)))
 def _frame(t):
@@ -43,6 +51,7 @@ def _frame(t):
             else: _px(i, STATE['color'], 1.0 if int(t * 6) % 2 else 0.15)
         elif fx == 'en': _px(i, RED if int(t * 4) % 2 else (0, 0, 0), 1.0)
         else: _px(i, (0, 0, 0))
+    _cap()
     strip.show()
 def _loop():
     while True:

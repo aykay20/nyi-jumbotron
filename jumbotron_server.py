@@ -446,6 +446,17 @@ try:
     sys.path.insert(0, HERE); import leds as LEDS
 except Exception:
     LEDS = None
+try:
+    import power_watch as POWER   # AK's power check (Dec 21): reads the Pi's own low-voltage flag every 2 s and logs changes to power.log
+except Exception:
+    POWER = None
+def power_text():
+    v = POWER.latest() if POWER else None
+    if v is None: return 'Power: not measured'
+    n = int(v, 16)
+    if n & 0x1: return 'Power: LOW VOLTAGE right now (' + v + ')'
+    if n & 0x10000: return 'Power: OK now, but the voltage dipped since the Pi started (' + v + ')'
+    return 'Power: OK (' + v + ')'
 
 def my_ip():
     try:
@@ -749,6 +760,7 @@ def net_report():
             out.append('%s: OK (%.1f s)' % (name, time.time() - t0))
         except Exception as e:
             out.append('%s: FAILED - %s' % (name, net_reason(e)))
+    out.append(power_text())
     ok = NETSTATE.get('nhl_ok') or 0
     out.append('Screen last got NHL data: ' + (time.strftime('%a %I:%M %p', time.localtime(ok)) if ok else 'not since the Pi started'))
     try: lines = open(PROBLEM_LOG).read().splitlines()[-25:]
@@ -1022,7 +1034,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                 saved = ''
                 try: saved = open(REPO_NAME_FILE).read().strip()
                 except Exception: pass
-                return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version(), 'team': STATE.get('team', ''), 'team_at': STATE.get('team_at', 0), 'github': saved or 'not found yet', 'address': nice_address() or ('http://' + my_ip() + ':8765')}), 'application/json')
+                return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version(), 'team': STATE.get('team', ''), 'team_at': STATE.get('team_at', 0), 'github': saved or 'not found yet', 'address': nice_address() or ('http://' + my_ip() + ':8765'), 'throttled': POWER.latest() if POWER else None}), 'application/json')
             if not self.local_only():  # the rest is only for the jumbotron screen itself
                 return self.send_bytes('Not available from other devices.', 'text/plain', 403)
             if p.path == '/cmd':
@@ -1302,5 +1314,8 @@ if __name__ == '__main__':
     if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': threading.Thread(target=auto_update_loop, daemon=True).start()
     threading.Thread(target=track_loop, daemon=True).start()
     if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': start_watchdog()
+    if POWER:
+        try: POWER.start()
+        except Exception as e: problem('power check did not start: %s' % e)
     threading.Thread(target=lambda: (time.sleep(20), repo_name()), daemon=True).start()
     S(('0.0.0.0', 8765), H).serve_forever()
