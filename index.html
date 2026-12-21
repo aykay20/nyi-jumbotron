@@ -480,8 +480,8 @@ function intCard(t,key,dur){halves({away:{ab:'STL'},home:{ab:'NYI'}},t);x.fillSt
 const GR=(()=>{const o=mk(W,H),g=o.getContext('2d'),R=rng(5);for(let i=0;i<16000;i++){g.fillStyle=R()<.5?`rgba(0,0,0,${R()*.45})`:`rgba(255,255,255,${R()*.12})`;const z=R()<.95?R()*2:2+R()*4;g.fillRect(R()*W,R()*H,z,z);}return o;})();
 function penLeft(P,t){return Math.max(0,P.mins*60-t);}
 function ppTag(g,t){const P=g.pen,p=k(t,.3,.35),l=penLeft(P,g.run||0),tm=Math.floor(l/60)+':'+String(Math.floor(l%60)).padStart(2,'0'),RED='#ff2a2a';
- // Dec 20: red tags, steady (no blinking): PP under the team on the power play, PK under the team killing the penalty
- x.save();x.globalAlpha=p;[[P.adv,'PP'],[P.team,'PK']].forEach(([ab,lab])=>{const cx=512+(ab==g.home.ab?1:-1)*175;
+ // Dec 20: red tag, steady (no blinking), only under the team on the power play (AK: no PK box)
+ x.save();x.globalAlpha=p;[[P.adv,'PP']].forEach(([ab,lab])=>{const cx=512+(ab==g.home.ab?1:-1)*175;
   x.fillStyle='rgba(0,0,0,.85)';x.fillRect(cx-60,332,120,34);x.strokeStyle=RED;x.lineWidth=3;x.strokeRect(cx-58.5,333.5,117,31);
   T(lab,cx-30,357,'900 21px BS',RED,'center',2);T(tm,cx+22,357,'900 21px BS',RED,'center',1);});x.restore();}
 function penBug(g,t){const P=g.pen,isPP=P.kind=='POWER PLAY',acc=isPP?ORANGE:'#4f9dff',x0=60,y0=414,w=904,h=180;
@@ -1164,7 +1164,12 @@ function playWin(dur){const sc={name:'win',dur:120};
 function hypeLeft(){const g=S.next;if(!g)return 0;const ms=new Date(g.startTimeUTC).getTime()-Date.now();return ms>0&&ms<=hypeLead()*1000?ms/1000:0;}
 function checkHype(){const g=S.next;const hl=hypeLeft();if(hl>0&&g&&S.hypeFor!==g.id&&(S.mode==='pre'||S.mode==='next')){S.hypeFor=g.id;hypeFull(hl);}
  // before each period: intro + the drop, when the screen's own countdown reaches 0:10
- if(S.mode==='int'&&S.game){const left=intLeft(),key=S.activeId+'-'+((S.game.pd&&S.game.pd.number)||1);if(left>0&&left<=10&&S.introPer!==key){S.introPer=key;playFileScene('intro','media/intro.mp4',10,0);hypePlay(left,8);}}}
+ if(S.mode==='int'&&S.game){const left=intLeft(),key=S.activeId+'-'+((S.game.pd&&S.game.pd.number)||1);S.lastIntKey=key;if(left>0&&left<=10&&S.introPer!==key){S.introPer=key;playFileScene('intro','media/intro.mp4',10,0);hypePlay(left,8);}}
+ // Dec 20 (night): the period intros didn't show in the real game. If the NHL ends the intermission before the screen's countdown
+ // reaches 0:10, play the intro the moment the next period comes up (before its first minute is gone).
+ if(S.mode==='live'&&S.game&&S.lastIntKey&&S.introPer!==S.lastIntKey){const G=S.game,n=(G.pd&&G.pd.number)||1,was=+S.lastIntKey.split('-').pop(),rem=secs(String(G.clock||'0:00'));
+  if(String(S.lastIntKey).startsWith(S.activeId+'-')&&n===was+1&&rem>=(G.pd&&G.pd.periodType==='OT'?240:1140)){S.introPer=S.lastIntKey;playFileScene('intro','media/intro.mp4',10,0);hypePlay(4,6);}
+  else S.lastIntKey=null;}}
 function checkIntro(){const g=S.next;if(!g)return;const st=new Date(g.startTimeUTC).getTime(),now=Date.now();
  if(now>=st&&now-st<15*60e3&&S.introFor!==g.id&&(S.mode==='pre'||S.mode==='next')){S.introFor=g.id;playFileScene('intro','media/intro.mp4',10,0);}}
 
@@ -1512,7 +1517,7 @@ async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{c
   if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='stop'){closeCredits();if(TEST)stopTest();else clearScenes();}
   else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();
   else if(/^snd_(horn|opp|period|song)$/.test(c||''))soundTest(c.slice(4));
-  else if(c==='reload')location.reload();
+  else if(c==='reload')safeReload();
   else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);
   else if(/^team_[A-Z]{3}$/.test(c||'')){try{localStorage.setItem('jt.team',c.slice(5));}catch(e){}location.reload();}}}catch(e){}setTimeout(pollCmd,3000);}
 pollCmd();
@@ -1724,7 +1729,12 @@ if(!DEMO){setTimeout(flushProblems,8000);setInterval(flushProblems,30000);
   let last=0;try{last=+sessionStorage.getItem('jt.reload')||0;}catch(e){}if(Date.now()-last<180000)return;
   try{sessionStorage.setItem('jt.reload',String(Date.now()));}catch(e){}
   noteProblem('no NHL answer for '+Math.round(gap/1000)+' s during the game ('+(S.errMsg||'no error, the request just hung')+'), so the screen restarted itself');
-  setTimeout(()=>location.reload(),1500);},5000);}
+  safeReload();},5000);}
+// Dec 20 (night): the white screen. If the page restarts while the helper isn't answering, the browser has nothing to load and stays white.
+// So the page only restarts once the helper answers; and it tells the helper every 15 s that it is alive, so the watchdog can restart the browser itself if the page ever dies.
+async function helperUp(){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),4000);try{const r=await fetch('/ping',{cache:'no-store',signal:ac.signal});return r.ok;}catch(e){return false;}finally{clearTimeout(tm);}}
+async function safeReload(){for(let i=0;i<40;i++){if(await helperUp()){location.reload();return;}await new Promise(r=>setTimeout(r,3000));}}
+if(!DEMO)setInterval(()=>{fetch('/beat',{cache:'no-store'}).catch(()=>{});},15000);
 start();
 })();
 </script>

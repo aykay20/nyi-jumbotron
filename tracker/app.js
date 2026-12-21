@@ -15,7 +15,7 @@ const nowMs=()=>TESTING&&window.__now?window.__now:Date.now();
 const DEF={mode:'table',style:'broadcast',skin:'broadcast',dur:7000,units:'everyday',icao:false,clock24:false,
  rings:true,rwy:true,trails:true,vec:false,altcol:false,blocks:false,airports:true,tags:true,
  filter:'all',heavy:false,hidePvt:false,ground:false,sweep:4.8,glow:'normal',
- alRare:true,alEmerg:true,alLook:true,chime:true,led:'red',radius:15,dim:true,
+ alRare:true,alEmerg:true,iss:true,alLook:true,chime:true,led:'red',radius:15,dim:true,
  cam:true,camMi:0.5,camAlt:5000,team:true,teamAl:true,watch:window.FT_DEMO_WATCH||[],watchAl:true};
 function load(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
@@ -681,6 +681,71 @@ function testAlert(){
   showSet=false;render();showAlert(p,'TEST: RARE PLANE NEAR THE HOUSE');
 }
 
+
+/* ---------- ISS (Dec 20): the space station on the map, and an alert before every pass you can SEE from the house ---------- */
+// Orbit from CelesTrak through the helper (/air/iss_tle). Visible pass = the sky is dark at the house (sun at least 6° below the horizon),
+// the station is in sunlight, and it gets at least 10° above the horizon. Only those passes count.
+const ISS={sat:null,at:0,passes:[],calcAt:0,marker:null,line:null,alerted:load('ft.issal',{})};
+const R2D=180/Math.PI,D2R=Math.PI/180;
+async function issLoad(){if(!window.satellite)return;if(ISS.sat&&nowMs()-ISS.at<6*3600e3)return;
+ try{const r=await fetch(window.FT_ISS_TLE||'/air/iss_tle',{cache:'no-store'});if(!r.ok)return;const L=(await r.text()).split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const i=L.findIndex(s=>s.startsWith('1 25544'));if(i<0||!L[i+1])return;ISS.sat=satellite.twoline2satrec(L[i],L[i+1]);ISS.at=nowMs();ISS.calcAt=0;}catch(e){}}
+function issAt(d){const pv=satellite.propagate(ISS.sat,d);if(!pv||!pv.position)return null;const g=satellite.gstime(d),geo=satellite.eciToGeodetic(pv.position,g);
+ return {eci:pv.position,gmst:g,lat:satellite.degreesLat(geo.latitude),lon:satellite.degreesLong(geo.longitude),km:geo.height};}
+function issObs(){const h=home();return {latitude:h.lat*D2R,longitude:h.lon*D2R,height:0.01};}
+function issLook(d){const s=issAt(d);if(!s)return null;const la=satellite.ecfToLookAngles(issObs(),satellite.eciToEcf(s.eci,s.gmst));
+ const jd=satellite.jday(d),sun=satellite.sunPos(jd).rsun,AU=149597870.7;
+ const sunEcf=satellite.eciToEcf({x:sun.x*AU,y:sun.y*AU,z:sun.z*AU},s.gmst),sl=satellite.ecfToLookAngles(issObs(),sunEcf);
+ const lit=satellite.shadowFraction(sun,s.eci)<0.5;
+ return {az:(la.azimuth*R2D+360)%360,el:la.elevation*R2D,sunEl:sl.elevation*R2D,lit,s};}
+function issPasses(){ // the next 3 days, step 20 s; keep only the part of each pass you can see
+ if(!ISS.sat)return;if(nowMs()-ISS.calcAt<20*60e3)return;ISS.calcAt=nowMs();const out=[];let cur=null;
+ for(let t=nowMs()-15*60e3;t<nowMs()+72*3600e3;t+=20000){const L=issLook(new Date(t));if(!L)continue;const vis=L.el>=10&&L.lit&&L.sunEl<=-6;
+  if(vis){if(!cur)cur={start:t,end:t,maxEl:L.el,maxAt:t,azStart:L.az,azEnd:L.az,azMax:L.az,track:[]};cur.end=t;cur.azEnd=L.az;if(L.el>cur.maxEl){cur.maxEl=L.el;cur.maxAt=t;cur.azMax=L.az;}cur.track.push([L.az,L.el]);}
+  else if(cur){if(cur.end-cur.start>=40000)out.push(cur);cur=null;}}
+ if(cur&&cur.end-cur.start>=40000)out.push(cur);ISS.passes=out;}
+function issNext(){return ISS.passes.find(p=>p.end>nowMs())||null;}
+const compass=a=>['north','north-northeast','northeast','east-northeast','east','east-southeast','southeast','south-southeast','south','south-southwest','southwest','west-southwest','west','west-northwest','northwest','north-northwest'][Math.round(a/22.5)%16];
+const howHigh=e=>e>=75?'almost straight up':e>=50?'high in the sky':e>=30?'about halfway up the sky':'low in the sky';
+function issPassText(p){const t=new Date(p.start);return t.toLocaleDateString('en-US',{weekday:'short'})+' '+t.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+' · appears in the '+compass(p.azStart)+' · '+howHigh(p.maxEl)+' · '+dur(p.start,p.end+20000).replace(/^0 min$/,'1 min');}
+// map marker: the station silhouette, where it is right now (only drawn when it is inside the map's view)
+function issMap(){if(!MAP||!ISS.sat||!S.iss)return;const s=issAt(new Date());if(!s)return;const ll=[s.lat,s.lon];
+ if(!ISS.marker){ISS.marker=L.marker(ll,{icon:L.divIcon({className:'issmk',html:'<img src="data/iss.png" alt="ISS">',iconSize:[64,63],iconAnchor:[32,31]}),interactive:false,zIndexOffset:2000}).addTo(MAP);}
+ else ISS.marker.setLatLng(ll);
+ const p=issNext(),on=p&&nowMs()>=p.start-5*60e3&&nowMs()<=p.end;
+ if(on){const pts=[];for(let t=p.start-60000;t<=p.end+60000;t+=15000){const q=issAt(new Date(t));if(q)pts.push([q.lat,q.lon]);}
+  if(!ISS.line)ISS.line=L.polyline(pts,{color:'#ffffff',weight:3,dashArray:'8 8',opacity:.85,interactive:false}).addTo(MAP);else ISS.line.setLatLngs(pts);}
+ else if(ISS.line){ISS.line.remove();ISS.line=null;}}
+// the alert: 3 minutes before a visible pass, full screen sky dome with the path, the station moving along it, and a countdown
+function issCheck(){if(!S.iss||!ISS.sat||window.FT_DEMO)return;issPasses();const p=issNext();if(!p)return;const k=String(Math.round(p.start/60000));
+ if(!ISS.alerted[k]&&nowMs()>=p.start-3*60e3&&nowMs()<p.end&&!alertOn){ISS.alerted[k]=1;for(const x in ISS.alerted)if(+x*60000<nowMs()-86400e3)delete ISS.alerted[x];save('ft.issal',ISS.alerted);showIss(p);}}
+function skyXY(az,el,R){const r=R*(90-el)/90,a=az*D2R;return [Math.sin(a)*r,-Math.cos(a)*r];}
+function showIss(p,test){alertOn=true;clearTimeout(timer);if(KIOSK||!TESTING)fetch('/led?fx=alert&c=ffffff').catch(()=>{});chime();
+ const ov=document.createElement('div');ov.className='alertov issov';const R=170;
+ const path=p.track.map(([a,e])=>skyXY(a,e,R).map(v=>v.toFixed(1)).join(',')).join(' ');
+ ov.innerHTML=`<div class="isswrap"><svg width="${R*2+60}" height="${R*2+60}" viewBox="${-R-30} ${-R-30} ${R*2+60} ${R*2+60}">
+   <circle r="${R}" fill="#061631" stroke="#9fb4d8" stroke-width="2"/><circle r="${R*2/3}" fill="none" stroke="#2b4a7a"/><circle r="${R/3}" fill="none" stroke="#2b4a7a"/>
+   <text y="${-R-8}" text-anchor="middle" fill="#fff" font-size="18" font-weight="800">N</text><text x="${R+16}" y="6" text-anchor="middle" fill="#9fb4d8" font-size="16" font-weight="800">E</text>
+   <text y="${R+22}" text-anchor="middle" fill="#9fb4d8" font-size="16" font-weight="800">S</text><text x="${-R-16}" y="6" text-anchor="middle" fill="#9fb4d8" font-size="16" font-weight="800">W</text>
+   <polyline points="${path}" fill="none" stroke="#f47a2a" stroke-width="4" stroke-dasharray="10 7" stroke-linecap="round"/>
+   <image id="issdot" href="data/iss.png" width="56" height="55" x="-28" y="-27" style="filter:drop-shadow(0 0 6px #fff)"/></svg>
+  <div class="issinfo"><div class="isspill">${test?'TEST: ':''}SPACE STATION OVERHEAD</div><div class="isscd" id="isscd"></div>
+   <div class="issl">Look <b>${compass(p.azStart)}</b>, then follow it across the sky</div><div class="issl">Goes ${howHigh(p.maxEl)} (${Math.round(p.maxEl)}°) · visible about ${dur(p.start,p.end+20000)}</div>
+   <div class="issl small">A bright, steady dot moving fast with no blinking lights. 250 miles up, going 17,500 mph.</div><button>Close</button></div></div>`;
+ scr.appendChild(ov);const dot=ov.querySelector('#issdot'),cd=ov.querySelector('#isscd');
+ const tick=()=>{if(!ov.isConnected)return;const n=test?p._t0+(nowMs()-p._real0)*p._speed:nowMs();
+  if(n<p.start){const s=Math.ceil((p.start-n)/1000);cd.textContent='Starts in '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');dot.style.opacity=.35;const [x0,y0]=skyXY(p.azStart,10,R);dot.setAttribute('x',x0-28);dot.setAttribute('y',y0-27);}
+  else if(n<=p.end){const L2=test?null:issLook(new Date(n));let a,e;if(L2){a=L2.az;e=Math.max(0,L2.el);}else{const i=Math.min(p.track.length-1,Math.floor((n-p.start)/20000));[a,e]=p.track[i];}
+   const [x,y]=skyXY(a,e,R);dot.setAttribute('x',x-28);dot.setAttribute('y',y-27);dot.style.opacity=1;cd.textContent='UP NOW · '+compass(a)+', '+Math.round(e)+'° high';}
+  else{close();return;}requestAnimationFrame(tick);};
+ const close=()=>{if(!ov.isConnected)return;ov.remove();alertOn=false;render();};ov.querySelector('button').onclick=close;tick();}
+function testIss(){issPasses();let p=issNext();
+ if(!p){p={start:0,end:0,maxEl:58,azStart:300,track:[]};for(let i=0;i<=24;i++){const f=i/24;p.track.push([(300+f*130)%360,10+48*Math.sin(f*Math.PI)]);}}
+ const q=Object.assign({},p);q._t0=q.start-12000;q._real0=nowMs();q._speed=(q.end-q.start+1)/24000;if(!p.end){q.start=nowMs()+8000;q.end=q.start+24000;q._t0=nowMs();q._speed=1;}
+ else{q._speed=(p.end-p.start)/24000;q._t0=p.start-8000*q._speed;}showSet=false;showIss(q,true);}
+window.__iss={info:()=>{ISS.calcAt=0;issPasses();const n=issAt(new Date());return {n:ISS.passes.length,list:ISS.passes.slice(0,6).map(p=>issPassText(p)+' | max '+p.maxEl.toFixed(0)+'°'),now:n&&[n.lat.toFixed(1),n.lon.toFixed(1),n.km.toFixed(0)]}},test:()=>testIss(),load:()=>{ISS.at=0;return issLoad();}};
+issLoad().then(()=>{issPasses();issMap();});setInterval(()=>{issLoad();issCheck();issMap();},5000);
+
 /* ---------- airports by code, and the nearest town ---------- */
 let APT_BY=null;
 function aptInfo(code){ // 'KDEN' or 'DEN' -> [iata, icao, lat, lon, city]
@@ -931,9 +996,10 @@ function setBody(){
   case 'radar':return row('Sweep speed',ch('sweep',2.4,'Fast 2.4 s')+ch('sweep',4.8,'Airport radar 4.8 s')+ch('sweep',12,'Long-range 12 s'),'Airport approach radars turn about once every 4 to 5 seconds. Long-range radars are slower.')
    +row('Afterglow',ch('glow','normal','Normal')+ch('glow','long','Long, old-school phosphor'));
   case 'alerts':return row('Alert me for',tg('alRare','Rare and military planes')+tg('alEmerg','Emergency squawks (7500, 7600, 7700)'))
+   +row('Space station',tg('iss','Alert me before the ISS passes over the house (only passes you can see)'),(()=>{const p=issNext();return p?'Next one you can see: '+issPassText(p):(ISS.sat?'No visible passes in the next 3 days.':'Loading the station\'s orbit…');})())
    +row('',tg('chime','Chime (never at night)'))
    +row('LED color',ch('led','red','Red ★')+ch('led','gold','Gold')+ch('led','blue','Blue')+ch('led','rainbow','Rainbow'))
-   +row('Try it',`<button data-act="test" style="background:#e0201b;border-color:#e0201b">Show a test alert</button>`,'Each plane alerts once a day. 7700 means general emergency, 7600 radio failure, 7500 hijack.');
+   +row('Try it',`<button data-act="test" style="background:#e0201b;border-color:#e0201b">Show a test alert</button> <button data-act="testiss" style="background:#1d5fd0;border-color:#1d5fd0">Test the ISS alert</button>`,'Each plane alerts once a day. 7700 means general emergency, 7600 radio failure, 7500 hijack.');
   case 'cam':return row('Arrival cam',tg('cam','Full screen when a plane is lined up to fly over the house'),HOME?'It counts down until the plane is right overhead, then shows its card.':'Set your house first (Home spot tab). The cam needs to know where the house is.')
    +row('Over the house means within',ch('camMi',0.25,'¼ mile')+ch('camMi',0.5,'½ mile')+ch('camMi',1,'1 mile'))
    +row('Only planes lower than',ch('camAlt',3000,U.alt(3000))+ch('camAlt',5000,U.alt(5000))+ch('camAlt',8000,U.alt(8000)))
@@ -1014,6 +1080,7 @@ function wire(){
     else if(a==='home'){fitHome()}
     else if(a==='test'){showSet=false;testAlert();return}
     else if(a==='testcam'){showSet=false;testCam();return}
+    else if(a==='testiss'){testIss();return}
     else if(a==='testwatch'){showSet=false;testWatch();return}
     else if(a==='log'){if(sel)openLog(sel);return}
     else if(a==='logback'){logFor=null}

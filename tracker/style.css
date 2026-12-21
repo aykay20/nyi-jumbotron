@@ -201,3 +201,12 @@ body.oskopen .set .body{padding-bottom:300px}
 .set .subtabs{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 6px;padding-bottom:8px;border-bottom:1px solid #1e2a40}
 .set .body .subtabs button{border-radius:16px;font-size:14px;padding:4px 14px;min-height:34px;background:#0e1a30;border-color:#2c4170;color:#c9d2e0}
 .set .body .subtabs button[aria-current=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}
+
+/* ISS (Dec 20) */
+.issmk img{width:64px;height:63px;filter:drop-shadow(0 0 3px #000) drop-shadow(0 0 8px rgba(255,255,255,.7))}
+.issov{background:radial-gradient(circle at 30% 40%,#0d2a5c,#020814 70%)!important}
+.isswrap{display:flex;align-items:center;gap:26px}
+.issinfo{display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:420px;text-align:left}
+.isspill{background:#1d5fd0;color:#fff;padding:8px 16px;border-radius:999px;font-weight:800;letter-spacing:2px}
+.isscd{font-family:'Barlow Condensed';font-weight:800;font-size:44px;line-height:1;color:#fff}
+.issl{font-size:20px;color:#dfe7f5}.issl b{color:#f47a2a;text-transform:uppercase}.issl.small{font-size:15px;color:#9fb4d8}

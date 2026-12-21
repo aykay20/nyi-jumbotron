@@ -229,6 +229,21 @@ def air_photo(q):
         if len(seen) > 1: raise ValueError('same picture for different planes')
     return body, ct
 
+ISS_TLE_URL = os.environ.get('JUMBO_ISS_TLE_URL', 'https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=TLE')
+def iss_tle():
+    # the ISS's current orbit (two-line elements) from CelesTrak, refreshed every 6 hours; a copy on the Pi covers internet hiccups
+    keep = os.path.join(HERE, 'iss_tle.txt')
+    try:
+        body, _ = fetch(ISS_TLE_URL, 6 * 3600, deadline=15)
+        t = body.decode('utf-8', 'replace').strip()
+        if '1 25544' in t and '2 25544' in t:
+            try: open(keep, 'w').write(t)
+            except Exception: pass
+            return t
+    except Exception as e: problem('ISS orbit download failed: %s' % net_reason(e))
+    if os.path.isfile(keep): return open(keep).read()
+    raise Exception('no ISS orbit yet')
+
 def air_logo(q):
     slug = q.get('slug', [''])[0]; kind = q.get('v', ['logo'])[0]
     if not slug or any(c not in 'abcdefghijklmnopqrstuvwxyz0123456789-' for c in slug) or kind not in ('logo', 'logo-dark', 'icon', 'icon-dark'): raise PermissionError
@@ -1028,7 +1043,10 @@ class H(http.server.SimpleHTTPRequestHandler):
                 except Exception as e:
                     why = net_reason(e); problem('NHL ' + rest.split('/')[0] + ': ' + why)
                     return self.send_bytes(why, 'text/plain', 502)
-            if p.path == '/ping': return self.send_bytes('ok', 'text/plain')
+            if p.path == '/beat': NETSTATE['beat'] = time.time(); return self.send_bytes('ok', 'text/plain')
+            if p.path == '/ping':
+                b = NETSTATE.get('beat')
+                return self.send_bytes('ok %d' % (time.time() - b) if b else 'ok -', 'text/plain')
             if p.path == '/problem':
                 problem('screen: ' + urllib.parse.parse_qs(p.query).get('m', [''])[0][:300]); return self.send_bytes('ok', 'text/plain')
             if p.path == '/img':
@@ -1039,6 +1057,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                 q = urllib.parse.parse_qs(p.query)
                 try:
                     if p.path == '/air/near': return self.send_bytes(air_near(q), 'application/json')
+                    if p.path == '/air/iss_tle': return self.send_bytes(iss_tle(), 'text/plain')
                     if p.path == '/air/info': return self.send_bytes(air_info(q), 'application/json')
                     if p.path == '/air/photo': body, ct = air_photo(q); return self.send_bytes(body, ct)
                     if p.path == '/air/logo': return self.send_bytes(air_logo(q), 'image/svg+xml')
