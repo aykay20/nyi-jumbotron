@@ -852,7 +852,9 @@ function usePbp(pbp,G,seed){S.pbp=pbp;(pbp.rosterSpots||[]).forEach(r=>{S.roster
  // a new penalty: full-screen penalty card first
  const pens=plays.filter(p=>p.typeDescKey==='penalty');const last=pens[pens.length-1];
  if(seed||S.penSeen==null){S.penSeen=last?last.eventId:0;}
- else if(last&&last.eventId!==S.penSeen){S.penSeen=last.eventId;if(G.pen){const g0=Object.assign({},G);play('pen',6,t=>penFull(g0,t),()=>{led(g0.pen.adv===TEAM?'pp':'pk');});}}
+ else if(last&&last.eventId!==S.penSeen){const oi=pens.findIndex(p=>p.eventId===S.penSeen),fresh=S.penSeen===0?pens:oi<0?[last]:pens.slice(oi+1);S.penSeen=last.eventId;
+  const ours=fresh.some(p=>teamOf(pbp,(p.details||{}).eventOwnerTeamId)===TEAM);// our own penalty: his 'Islanders penalty' sound, with the card
+  if(G.pen){const g0=Object.assign({},G);play('pen',6,t=>penFull(g0,t),()=>{led(g0.pen.adv===TEAM?'pp':'pk');if(ours)sndOurPenalty();});}else if(ours)sndOurPenalty();}
  useShootout(pbp,G,seed);
  const top=G.plays[0]?G.plays[0].join('|'):'';if(top!==S.feedTop){S.feedTop=top;S.feedAt=performance.now()/1000;}}
 
@@ -1516,13 +1518,13 @@ function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLA
 async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;const c=j.cmd;
   if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='stop'){closeCredits();if(TEST)stopTest();else clearScenes();}
   else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();
-  else if(/^snd_(horn|opp|period|song)$/.test(c||''))soundTest(c.slice(4));
+  else if(/^snd_(horn|opp|period|song|penalty)$/.test(c||''))soundTest(c.slice(4));
   else if(c==='reload')safeReload();
   else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);
   else if(/^team_[A-Z]{3}$/.test(c||'')){try{localStorage.setItem('jt.team',c.slice(5));}catch(e){}location.reload();}}}catch(e){}setTimeout(pollCmd,3000);}
 pollCmd();
 
-window.__jt={card:(n,t)=>({recap:periodRecapCard,stats:gameStatsCard,shots:shotMapCard,hits:hitMapCard,leaders:gameLeadersCard,h2h:seasonH2HCard,l10:last10Card,series:seasonSeriesCard})[n](t),banner:()=>intBanner(),hype:(t,l)=>hypeCountdown(t,l),S:()=>S,note:m=>noteProblem(m),oppCard:(t,info)=>oppGoalCard(t,info),scorer:(t,info)=>scorerCard(t,info),openSub:k=>openMenu(k==='stats'?STATS_ITEMS():MORE_ITEMS(),k==='stats'?'GAME STATS':'MORE'),pbpOK:()=>!!(S.pbp&&S.pbp.plays),vizTest:(raw,info,noplay)=>{const V=toViz(raw);if(V){window.__VV={V,I:vizInfo(info),start:Math.max(0,V.goalFrame-Math.round(6*V.fps)),end:Math.min(V.puck.length,V.goalFrame+Math.round(2*V.fps))};if(!noplay)queueViz(V,info);}return V&&{fps:V.fps,goal:V.goalFrame,n:V.puck.length,players:V.players.length};},setLogo:(ab,c)=>{LOGO[ab]=c;LOGOC[ab]=cropLogo(c);for(const k in CACHE)delete CACHE[k];},setFill:v=>{LOGOFILL=v;},setBadge:v=>{BADGE=v;},setInfo:(k,v)=>{INFO[k]=v;},standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),threeStarsCard:t=>threeStarsCard(t),shotMapCard:t=>shotMapCard(t),liveShootout:(G,t)=>liveShootout(G,t),checkCard:(t,r,st)=>checkCard(t,r,st),soFromPbp:p=>soFromPbp(p),openMenu:()=>openMenu(),shotList:()=>shotList()};
+window.__jt={pbp:(p,G,s)=>usePbp(p,G,s),pensnd:()=>PENSND,card:(n,t)=>({recap:periodRecapCard,stats:gameStatsCard,shots:shotMapCard,hits:hitMapCard,leaders:gameLeadersCard,h2h:seasonH2HCard,l10:last10Card,series:seasonSeriesCard})[n](t),banner:()=>intBanner(),hype:(t,l)=>hypeCountdown(t,l),S:()=>S,note:m=>noteProblem(m),oppCard:(t,info)=>oppGoalCard(t,info),scorer:(t,info)=>scorerCard(t,info),openSub:k=>openMenu(k==='stats'?STATS_ITEMS():MORE_ITEMS(),k==='stats'?'GAME STATS':'MORE'),pbpOK:()=>!!(S.pbp&&S.pbp.plays),vizTest:(raw,info,noplay)=>{const V=toViz(raw);if(V){window.__VV={V,I:vizInfo(info),start:Math.max(0,V.goalFrame-Math.round(6*V.fps)),end:Math.min(V.puck.length,V.goalFrame+Math.round(2*V.fps))};if(!noplay)queueViz(V,info);}return V&&{fps:V.fps,goal:V.goalFrame,n:V.puck.length,players:V.players.length};},setLogo:(ab,c)=>{LOGO[ab]=c;LOGOC[ab]=cropLogo(c);for(const k in CACHE)delete CACHE[k];},setFill:v=>{LOGOFILL=v;},setBadge:v=>{BADGE=v;},setInfo:(k,v)=>{INFO[k]=v;},standingsCard:t=>standingsCard(t),scoresCard:t=>scoresCard(t),threeStarsCard:t=>threeStarsCard(t),shotMapCard:t=>shotMapCard(t),liveShootout:(G,t)=>liveShootout(G,t),checkCard:(t,r,st)=>checkCard(t,r,st),soFromPbp:p=>soFromPbp(p),openMenu:()=>openMenu(),shotList:()=>shotList()};
 // ---- flight tracker (from the tracker project): shown on top when there is no hockey to show ----
 // hockey owns the screen from 1 hour before puck drop until 20 minutes after the final horn; tap once to bring the planes back after the tracker's hockey button
 let FT=null,FT_OFF=0;const FT_BEFORE=60*60e3,FT_AFTER=20*60e3;
@@ -1709,9 +1711,13 @@ function hypeCountdown(t,left){const g=x.createRadialGradient(W/2,H/2,40,W/2,H/2
 // A very quiet low hum (far below hearing on a small speaker) keeps the sound line open all the time. =====
 let KEEP=null;function keepSpeakerAwake(){if(DEMO||KEEP)return;try{ac();if(!AC)return;const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=22;g.gain.value=0.0006;o.connect(g);g.connect(AC.destination);o.start();KEEP={o,g};}catch(e){}}
 if(!DEMO){setTimeout(keepSpeakerAwake,3000);setInterval(()=>{try{if(AC&&AC.state==='suspended')AC.resume();}catch(e){}},20000);}
+// Dec 23: his own sound for an Islanders penalty (sounds/penalty.mp3, from the control page). No file = no sound.
+let PENSND=null;fetch(BASE+'sounds/penalty.mp3',{method:'HEAD'}).then(r=>{if(r.ok){PENSND=new Audio(BASE+'sounds/penalty.mp3');PENSND.preload='auto';}}).catch(()=>{});
+function sndOurPenalty(){if(!PENSND)return false;try{PENSND.pause();PENSND.currentTime=0;PENSND.volume=1;S.penSndN=(S.penSndN||0)+1;PENSND.play().catch(e=>noteProblem('Islanders penalty sound did not play: '+(e&&e.name||e)));}catch(e){}return true;}
 let PERIOD_END_OK=false;fetch(BASE+'sounds/period_end.mp3',{method:'HEAD'}).then(r=>{PERIOD_END_OK=r.ok;}).catch(()=>{});
 function soundTest(k){try{ac();}catch(e){}
  if(k==='horn'){clearInterval(hornTimer);horn.volume=1;horn.currentTime=0;horn.play().catch(e=>noteProblem('sound test: goal horn did not play: '+(e&&e.name||e)));}
+ else if(k==='penalty'){if(!sndOurPenalty())noteProblem('sound test: no Islanders penalty sound is saved on the Pi yet');}
  else if(k==='opp'){oppSnd.currentTime=0;oppSnd.play().catch(e=>noteProblem('sound test: opponent sound did not play: '+(e&&e.name||e)));}
  else if(k==='period')sndPeriodEnd();
  else if(k==='song'){const a=new Audio(BASE+'media/win_song.mp3');a.play().catch(e=>noteProblem('sound test: win song did not play: '+(e&&e.name||e)));setTimeout(()=>{let v=1;const iv=setInterval(()=>{v-=.1;if(v<=0){clearInterval(iv);a.pause();}else a.volume=v;},80);},8000);}}

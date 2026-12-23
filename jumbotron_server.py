@@ -926,8 +926,9 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=sec><h2>Your sounds</h2><p style="opacity:.75;margin:4px 0 8px">Pick an MP3 from your computer and click Save. It is saved on the Pi only. The jumbotron uses it from the next restart of the screen (about 15 seconds).</p>
 <div>Hype music (big drop at 2:08): <input type=file id=s_hype accept=".mp3,audio/mpeg"> <button onclick="sup('hype')">Save</button></div>
 <div>Period-end buzzer: <input type=file id=s_period_end accept=".mp3,audio/mpeg"> <button onclick="sup('period_end')">Save</button></div>
+<div>Islanders penalty: <input type=file id=s_penalty accept=".mp3,audio/mpeg"> <button onclick="sup('penalty')">Save</button></div>
 <div class=o id=su></div></div>
-<div class=sec><h2>Sound test</h2><p style="opacity:.75;margin:4px 0 8px">Plays one sound on the jumbotron's speaker. If you hear nothing, the Internet check lists what went wrong.</p><button onclick="cmd('snd_horn')">Goal horn</button><button onclick="cmd('snd_opp')">Opponent goal sound</button><button onclick="cmd('snd_period')">Period-end sound</button><button onclick="cmd('snd_song')">Win song</button></div>
+<div class=sec><h2>Sound test</h2><p style="opacity:.75;margin:4px 0 8px">Plays one sound on the jumbotron's speaker. If you hear nothing, the Internet check lists what went wrong.</p><button onclick="cmd('snd_horn')">Goal horn</button><button onclick="cmd('snd_opp')">Opponent goal sound</button><button onclick="cmd('snd_period')">Period-end sound</button><button onclick="cmd('snd_song')">Win song</button><button onclick="cmd('snd_penalty')">Islanders penalty</button></div>
 <div class=sec><h2>Goal video + 3D replay check</h2><button onclick="chk()">Run the check</button><button class=b2 onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div>
 <div class=sec><h2>Follow a flight</h2><input type=text id=fl placeholder="B6 123"> <button onclick="fol()">Follow</button><button class=b2 onclick="unf()">Stop following</button><div class=o id=f></div></div>
 <div class=sec><h2>Watch-list photo (private)</h2><div class=s>Shown on the card when that plane flies. It stays on this Pi only: never on GitHub, never in updates.</div>
@@ -1239,7 +1240,7 @@ class H(http.server.SimpleHTTPRequestHandler):
         if path == '/hub/sound':
             # AK's own sound files (hype music, period-end buzzer, anthems): saved on the Pi only, never in GitHub or the zips
             slot = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('slot', [''])[0]
-            if slot not in ('hype', 'period_end', 'anthem_us', 'anthem_ca'): return self.send_bytes('Unknown sound.', 'text/plain', 400)
+            if slot not in ('hype', 'period_end', 'penalty', 'anthem_us', 'anthem_ca'): return self.send_bytes('Unknown sound.', 'text/plain', 400)
             n = int(self.headers.get('Content-Length') or 0)
             if n <= 0 or n > 25 * 1024 * 1024: return self.send_bytes('Pick an MP3 under 25 MB.', 'text/plain', 400)
             data = self.rfile.read(n)
@@ -1249,7 +1250,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_bytes('ok', 'text/plain')
         if path.startswith('/cmd/'):
             c = path[5:]
-            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'reload') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
+            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_penalty', 'reload') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
             CMD['id'] += 1; CMD['cmd'] = c
             return self.send_bytes('ok', 'text/plain')
         if path != '/update': return self.send_bytes('no', 'text/plain', 404)
