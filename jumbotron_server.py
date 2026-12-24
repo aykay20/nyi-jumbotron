@@ -855,6 +855,41 @@ def lights_setup():
     except Exception as e: LIGHTS['ok'] = False; LIGHTS['log'] += str(e)
     if not LIGHTS['ok']: problem('light setup failed: ' + LIGHTS['log'][-200:])
     LIGHTS['busy'] = False
+def _pin(*a):
+    # pinctrl works for the desktop user on Raspberry Pi OS; raspi-gpio is the older name
+    for tool in ('pinctrl', 'raspi-gpio'):
+        c, o = _run([tool, *a], 5)
+        if c != 127: return c, o
+    return 127, 'no pin tool on this Pi'
+def lights_check():
+    out = ['LIGHT CHECK ' + time.strftime('%a %I:%M:%S %p') + ' version ' + version()]
+    c, o = _run(['systemctl', 'show', 'jumbo-lights', '-p', 'ActiveState,SubState,NRestarts,ExecMainStatus,ActiveEnterTimestamp'], 5); out.append('Program: ' + ' '.join(o.split('\n')))
+    c, before = _pin('get', '18'); out.append('Pin before: ' + before)
+    reads = [1 if '| hi' in _pin('get', '18')[1] or 'level=1' in _pin('get', '18')[1] else 0 for _ in range(60)]
+    out.append('Signal seen high: %d of 60 looks' % sum(reads))
+    try: mods = open('/proc/modules').read()
+    except Exception: mods = ''
+    out.append('Headphone sound driver loaded: ' + ('YES' if 'snd_bcm2835' in mods else 'no'))
+    try: out.append('Board: ' + open('/proc/device-tree/model').read().strip('\0 \n') + ' / ' + os.uname().release)
+    except Exception: pass
+    if LEDS: out.append('Settings: %s, showing %s' % (json.dumps(LEDS.CFG), LEDS.STATE['fx']))
+    c, o = _run(['journalctl', '-u', 'jumbo-lights', '-n', '12', '--no-pager', '-o', 'cat'], 8); out.append('Last messages:\n' + (o or 'none')[-900:])
+    out.append(power_text())
+    return '\n'.join(out)
+BLINK = {'busy': False}
+def lights_blink():
+    # takes the pin away from the light signal for 20 seconds: 1 second on, 1 second off. Then gives it back.
+    if BLINK['busy']: return 'Already blinking.'
+    c, o = _pin('set', '18', 'op', 'dl')
+    if c != 0: return 'The Pi did not allow it: ' + o
+    BLINK['busy'] = True
+    def go():
+        try:
+            for i in range(10):
+                _pin('set', '18', 'op', 'dh'); time.sleep(1); _pin('set', '18', 'op', 'dl'); time.sleep(1)
+        finally: _pin('set', '18', 'a5'); BLINK['busy'] = False
+    threading.Thread(target=go, daemon=True).start()
+    return 'Blinking now. For 20 seconds the tiny IO18 light on the board should go 1 second ON, 1 second OFF. The strip stays dark during this.'
 def lights_state():
     if not LEDS: return {'msg': 'The light file did not load.', 'ready': False}
     c, o = _run(['systemctl', 'is-active', 'jumbo-lights'], 5)
@@ -955,7 +990,8 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=s style="margin-top:12px"><b>2. Do they all work?</b> Every light goes red, green, blue, white.</div><button onclick="lt('t_colors')">Color test</button>
 <div class=s style="margin-top:12px"><b>3. Find the last light.</b> The first light is green. The red one must be the very last light on the strip.</div><button onclick="lt('t_ends')">Show first and last</button><button class=b2 onclick="lt('more')">Red is too early: move it 1 later</button><button class=b2 onclick="lt('fewer')">No red light: move it 1 back</button><div class=s>Lights on the strip: <b id=ln>?</b></div>
 <div class=s style="margin-top:12px"><b>4. Check the two rows.</b> Row by the screen = orange. Back row = blue. Inside the hole = dark.</div><button onclick="lt('t_rows')">Show the rows</button><button onclick="lt('t_chase')">Run around the box</button>
-<div class=s style="margin-top:12px"><b>Any time</b></div><button onclick="lt('horn')">Goal lights</button><button class=b2 onclick="lt('stop')">Stop the test</button><button class=b2 onclick="lt('on')">Lights on</button><button class=b2 onclick="lt('off')">Lights off</button></div>
+<div class=s style="margin-top:12px"><b>Any time</b></div><button onclick="lt('horn')">Goal lights</button><button class=b2 onclick="lt('stop')">Stop the test</button><button class=b2 onclick="lt('on')">Lights on</button><button class=b2 onclick="lt('off')">Lights off</button>
+<div class=s style="margin-top:12px"><b>If the lights stay dark</b></div><button onclick="post('/lights/blink','lb')">A. Blink the IO18 light</button><button onclick="post('/lights/check','lb')">B. Light check</button><div class=o id=lb style="user-select:text"></div></div>
 <div class=sec><h2>Goal video + 3D replay check</h2><button onclick="chk()">Run the check</button><button class=b2 onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div>
 <div class=sec><h2>Follow a flight</h2><input type=text id=fl placeholder="B6 123"> <button onclick="fol()">Follow</button><button class=b2 onclick="unf()">Stop following</button><div class=o id=f></div></div>
 <div class=sec><h2>Watch-list photo (private)</h2><div class=s>Shown on the card when that plane flies. It stays on this Pi only: never on GitHub, never in updates.</div>
@@ -1239,6 +1275,8 @@ class H(http.server.SimpleHTTPRequestHandler):
             elif c in ('more', 'fewer'): LEDS.total(1 if c == 'more' else -1); LEDS.set_fx('t_ends')
             elif c == 'stop': LEDS.stop_test()
             elif c in ('on', 'off'): LEDS.switch(c == 'on')
+            elif c == 'check': return self.send_bytes(json.dumps({'msg': lights_check()}), 'application/json')
+            elif c == 'blink': return self.send_bytes(json.dumps({'msg': lights_blink()}), 'application/json')
             else: return self.send_bytes('no', 'text/plain', 404)
             return self.send_bytes(json.dumps(lights_state()), 'application/json')
         if path == '/admin/connect':
