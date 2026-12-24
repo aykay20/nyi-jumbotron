@@ -981,10 +981,12 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=s>Updates also install by themselves within an hour. This is for when you don't want to wait.</div></div>
 <div class=sec><h2>Your sounds</h2><p style="opacity:.75;margin:4px 0 8px">Pick an MP3 from your computer and click Save. It is saved on the Pi only. The jumbotron uses it from the next restart of the screen (about 15 seconds).</p>
 <div>Hype music (big drop at 2:08): <input type=file id=s_hype accept=".mp3,audio/mpeg"> <button onclick="sup('hype')">Save</button></div>
-<div>Period-end buzzer: <input type=file id=s_period_end accept=".mp3,audio/mpeg"> <button onclick="sup('period_end')">Save</button></div>
+<div>Period ends, or an Islanders loss: <input type=file id=s_period_end accept=".mp3,audio/mpeg"> <button onclick="sup('period_end')">Save</button></div>
 <div>Islanders penalty: <input type=file id=s_penalty accept=".mp3,audio/mpeg"> <button onclick="sup('penalty')">Save</button></div>
+<div>Other team's penalty: <input type=file id=s_penalty_opp accept=".mp3,audio/mpeg"> <button onclick="sup('penalty_opp')">Save</button></div>
+<div>Fight: <input type=file id=s_fight accept=".mp3,audio/mpeg"> <button onclick="sup('fight')">Save</button></div>
 <div class=o id=su></div></div>
-<div class=sec><h2>Sound test</h2><p style="opacity:.75;margin:4px 0 8px">Plays one sound on the jumbotron's speaker. If you hear nothing, the Internet check lists what went wrong.</p><button onclick="cmd('snd_horn')">Goal horn</button><button onclick="cmd('snd_opp')">Opponent goal sound</button><button onclick="cmd('snd_period')">Period-end sound</button><button onclick="cmd('snd_song')">Win song</button><button onclick="cmd('snd_penalty')">Islanders penalty</button></div>
+<div class=sec><h2>Sound test</h2><p style="opacity:.75;margin:4px 0 8px">Plays one sound on the jumbotron's speaker. If you hear nothing, the Internet check lists what went wrong.</p><button onclick="cmd('snd_horn')">Goal horn</button><button onclick="cmd('snd_opp')">Opponent goal sound</button><button onclick="cmd('snd_period')">Period-end sound</button><button onclick="cmd('snd_song')">Win song</button><button onclick="cmd('snd_penalty')">Islanders penalty</button><button onclick="cmd('snd_penalty_opp')">Other team's penalty</button><button onclick="cmd('snd_fight')">Fight</button></div>
 <div class=sec><h2>Lights</h2><div class=o id=lm style="margin:0 0 10px">Checking…</div>
 <div class=s><b>1. One time only:</b> then restart the Pi.</div><button onclick="lt('setup')">Set up the lights</button>
 <div class=s style="margin-top:12px"><b>2. Do they all work?</b> Every light goes red, green, blue, white.</div><button onclick="lt('t_colors')">Color test</button>
@@ -1021,7 +1023,7 @@ async function ltGet(){try{ltShow(await (await fetch('/admin/lights',{cache:'no-
 async function lt(c){try{const r=await fetch('/lights/'+c,{method:'POST'});if(!r.ok)throw 0;ltShow(await r.json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}
 async function cmd(c){show('c1','Sent.');try{const r=await fetch('/cmd/'+c,{method:'POST'});show('c1',r.ok?'Done: the jumbotron does it within 3 seconds.':'Did not work.')}catch(e){show('c1','No answer.')}}
 async function upd(){const f=$('zip').files[0];if(!f){show('u','Pick the zip file first.');return}show('u','Uploading…');const fd=new FormData();fd.append('zip',f);
- try{const r=await fetch('/update',{method:'POST',body:fd});show('u',r.ok?'Installed. The jumbotron reloads in about 15 seconds.':'That did not work: '+(await r.text()).replace(/<[^>]+>/g,' '));setTimeout(()=>fetch('/info').then(r=>r.json()).then(j=>$('ver').textContent=j.version).catch(()=>{}),15000)}catch(e){show('u','No answer from the jumbotron.')}}
+ try{const r=await fetch('/update',{method:'POST',body:fd});show('u',r.ok?'Installed. The jumbotron reloads in about 15 seconds.':'That did not work: '+(await r.text()).replace(/<[^>]+>/g,' '));if(r.ok)setTimeout(()=>fetch('/info').then(r=>r.json()).then(()=>location.reload()).catch(()=>{}),15000)}catch(e){show('u','No answer from the jumbotron.')}}
 async function chk(){show('k','Checking… about 10 seconds');try{const j=await (await fetch('/check/run')).json();show('k',(j.steps||[]).map(s=>(s.ok?'✅ ':'❌ ')+s.txt).join('\\n')+(j.ppt?'\\n\\n<a href="/check/replay">Download the 3D replay data</a>':''))}catch(e){show('k','No answer.')}}
 async function fol(){const q=$('fl').value;try{const r=await fetch('/track/set',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'q='+encodeURIComponent(q)});const j=await r.json();show('f',r.ok?'Following '+j.q+'.':j.error)}catch(e){show('f','No answer.')}}
 async function unf(){await fetch('/track/clear',{method:'POST',headers:{'Accept':'application/json'}});show('f','Stopped.')}
@@ -1322,7 +1324,7 @@ class H(http.server.SimpleHTTPRequestHandler):
         if path == '/hub/sound':
             # AK's own sound files (hype music, period-end buzzer, anthems): saved on the Pi only, never in GitHub or the zips
             slot = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('slot', [''])[0]
-            if slot not in ('hype', 'period_end', 'penalty', 'anthem_us', 'anthem_ca'): return self.send_bytes('Unknown sound.', 'text/plain', 400)
+            if slot not in ('hype', 'period_end', 'penalty', 'penalty_opp', 'fight', 'anthem_us', 'anthem_ca'): return self.send_bytes('Unknown sound.', 'text/plain', 400)
             n = int(self.headers.get('Content-Length') or 0)
             if n <= 0 or n > 25 * 1024 * 1024: return self.send_bytes('Pick an MP3 under 25 MB.', 'text/plain', 400)
             data = self.rfile.read(n)
@@ -1332,7 +1334,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_bytes('ok', 'text/plain')
         if path.startswith('/cmd/'):
             c = path[5:]
-            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_penalty', 'reload') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
+            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_penalty', 'snd_penalty_opp', 'snd_fight', 'reload') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
             CMD['id'] += 1; CMD['cmd'] = c
             return self.send_bytes('ok', 'text/plain')
         if path != '/update': return self.send_bytes('no', 'text/plain', 404)
