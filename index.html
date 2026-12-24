@@ -1469,7 +1469,7 @@ function liveShootout(G,ct){const A=G.away.ab,Hm=G.home.ab;halves({away:{ab:A},h
 // --- night mode: dims everything until it's turned off ---
 let NIGHT=false;try{NIGHT=localStorage.getItem('jt.night')==='1';}catch(e){}
 let NIGHTEL=null;function applyNight(){if(!NIGHTEL){NIGHTEL=document.createElement('div');NIGHTEL.style.cssText='position:fixed;inset:0;background:#000;pointer-events:none;z-index:14;transition:opacity 1.5s';document.body.appendChild(NIGHTEL);}
- NIGHTEL.style.opacity=NIGHT?'.55':'0';try{if(FT&&FT.contentWindow)FT.contentWindow.postMessage({ftNight:NIGHT},'*');}catch(e){}}
+ NIGHTEL.style.opacity=NIGHT?'.55':'0';if(!DEMO)fetch('/led?night='+(NIGHT?1:0)).catch(()=>{});try{if(FT&&FT.contentWindow)FT.contentWindow.postMessage({ftNight:NIGHT},'*');}catch(e){}}
 function setNight(on){NIGHT=on;try{localStorage.setItem('jt.night',on?'1':'0');localStorage.setItem('ft.night',JSON.stringify(on));}catch(e){}applyNight();}
 setTimeout(applyNight,500);
 // --- the credits: title card, then rolling movie credits (menu → Credits, or About on the plane screen) ---

@@ -846,6 +846,27 @@ def _run(cmd, t=25):
     except subprocess.TimeoutExpired: return 124, 'took too long'
     except Exception as e: return 1, str(e)
 SIGNIN = {'proc': None}
+LIGHTS = {'busy': False, 'log': '', 'ok': None}
+def lights_setup():
+    try:
+        r = subprocess.Popen(['sudo', '-n', 'bash', os.path.join(HERE, 'lights_setup.sh')], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for line in r.stdout: LIGHTS['log'] = (LIGHTS['log'] + line)[-1500:]
+        LIGHTS['ok'] = r.wait() == 0 and 'SETUP DONE' in LIGHTS['log']
+    except Exception as e: LIGHTS['ok'] = False; LIGHTS['log'] += str(e)
+    if not LIGHTS['ok']: problem('light setup failed: ' + LIGHTS['log'][-200:])
+    LIGHTS['busy'] = False
+def lights_state():
+    if not LEDS: return {'msg': 'The light file did not load.', 'ready': False}
+    c, o = _run(['systemctl', 'is-active', 'jumbo-lights'], 5)
+    d = {'total': LEDS.total(), 'ready': LEDS.ready(), 'running': c == 0, 'busy': LIGHTS['busy'], 'on': LEDS.CFG['on']}
+    last = LIGHTS['log'].strip().split('\n')[-1]
+    if LIGHTS['busy']: d['msg'] = 'Working… ' + last
+    elif LIGHTS['ok'] is False: d['msg'] = 'Setup did NOT work. Send this to Claude:\n' + LIGHTS['log'][-900:]
+    elif LIGHTS['ok']: d['msg'] = '✔ Setup is done. Now restart the Pi (the Restart button at the bottom of this page).'
+    elif not d['ready']: d['msg'] = 'The lights are not set up yet.'
+    elif not d['running']: d['msg'] = 'Set up, but the light program is not running. Restart the Pi. If it still says this, tell Claude.'
+    else: d['msg'] = '✔ The light program is running.'
+    return d
 def admin_connect():
     out = []
     if not shutil.which('rpi-connect'):
@@ -929,6 +950,12 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div>Islanders penalty: <input type=file id=s_penalty accept=".mp3,audio/mpeg"> <button onclick="sup('penalty')">Save</button></div>
 <div class=o id=su></div></div>
 <div class=sec><h2>Sound test</h2><p style="opacity:.75;margin:4px 0 8px">Plays one sound on the jumbotron's speaker. If you hear nothing, the Internet check lists what went wrong.</p><button onclick="cmd('snd_horn')">Goal horn</button><button onclick="cmd('snd_opp')">Opponent goal sound</button><button onclick="cmd('snd_period')">Period-end sound</button><button onclick="cmd('snd_song')">Win song</button><button onclick="cmd('snd_penalty')">Islanders penalty</button></div>
+<div class=sec><h2>Lights</h2><div class=o id=lm style="margin:0 0 10px">Checking…</div>
+<div class=s><b>1. One time only:</b> then restart the Pi.</div><button onclick="lt('setup')">Set up the lights</button>
+<div class=s style="margin-top:12px"><b>2. Do they all work?</b> Every light goes red, green, blue, white.</div><button onclick="lt('t_colors')">Color test</button>
+<div class=s style="margin-top:12px"><b>3. Find the last light.</b> The first light is green. The red one must be the very last light on the strip.</div><button onclick="lt('t_ends')">Show first and last</button><button class=b2 onclick="lt('more')">Red is too early: move it 1 later</button><button class=b2 onclick="lt('fewer')">No red light: move it 1 back</button><div class=s>Lights on the strip: <b id=ln>?</b></div>
+<div class=s style="margin-top:12px"><b>4. Check the two rows.</b> Row by the screen = orange. Back row = blue. Inside the hole = dark.</div><button onclick="lt('t_rows')">Show the rows</button><button onclick="lt('t_chase')">Run around the box</button>
+<div class=s style="margin-top:12px"><b>Any time</b></div><button onclick="lt('horn')">Goal lights</button><button class=b2 onclick="lt('stop')">Stop the test</button><button class=b2 onclick="lt('on')">Lights on</button><button class=b2 onclick="lt('off')">Lights off</button></div>
 <div class=sec><h2>Goal video + 3D replay check</h2><button onclick="chk()">Run the check</button><button class=b2 onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div>
 <div class=sec><h2>Follow a flight</h2><input type=text id=fl placeholder="B6 123"> <button onclick="fol()">Follow</button><button class=b2 onclick="unf()">Stop following</button><div class=o id=f></div></div>
 <div class=sec><h2>Watch-list photo (private)</h2><div class=s>Shown on the card when that plane flies. It stays on this Pi only: never on GitHub, never in updates.</div>
@@ -953,6 +980,9 @@ async function team(t){t=(t||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(t)){
   show('tmo','Waiting for the jumbotron to switch… '+(30-2*i-2)+' s');}
  show('tmo','The jumbotron has not confirmed after 30 seconds. Restart it under The Pi, then try again.');}
 async function sup(k){const f=document.getElementById('s_'+k).files[0];if(!f){show('su','Pick the MP3 file first.');return;}show('su','Sending '+f.name+'…');try{const r=await fetch('/hub/sound?slot='+k,{method:'POST',body:f});if(r.ok){show('su','Saved '+f.name+'. Restarting the screen…');fetch('/cmd/reload',{method:'POST'}).catch(()=>{});}else show('su','Did not work: '+await r.text())}catch(e){show('su','No answer from the jumbotron.')}}
+let LTT=0;function ltShow(j){$('lm').textContent=(j.msg||'')+(j.on===false?' The lights are switched OFF.':'');$('ln').textContent=j.total||'?';clearTimeout(LTT);if(j.busy)LTT=setTimeout(ltGet,2000);}
+async function ltGet(){try{ltShow(await (await fetch('/admin/lights',{cache:'no-store'})).json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}ltGet();
+async function lt(c){try{const r=await fetch('/lights/'+c,{method:'POST'});if(!r.ok)throw 0;ltShow(await r.json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}
 async function cmd(c){show('c1','Sent.');try{const r=await fetch('/cmd/'+c,{method:'POST'});show('c1',r.ok?'Done: the jumbotron does it within 3 seconds.':'Did not work.')}catch(e){show('c1','No answer.')}}
 async function upd(){const f=$('zip').files[0];if(!f){show('u','Pick the zip file first.');return}show('u','Uploading…');const fd=new FormData();fd.append('zip',f);
  try{const r=await fetch('/update',{method:'POST',body:fd});show('u',r.ok?'Installed. The jumbotron reloads in about 15 seconds.':'That did not work: '+(await r.text()).replace(/<[^>]+>/g,' '));setTimeout(()=>fetch('/info').then(r=>r.json()).then(j=>$('ver').textContent=j.version).catch(()=>{}),15000)}catch(e){show('u','No answer from the jumbotron.')}}
@@ -1014,6 +1044,8 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes(json.dumps({'msg': net_report()}), 'application/json')
             if p.path == '/admin/touch':
                 return self.send_bytes(json.dumps({'msg': touch_report()}), 'application/json')
+            if p.path == '/admin/lights':
+                return self.send_bytes(json.dumps(lights_state()), 'application/json')
             if p.path == '/admin/status':
                 c, o = _run(['rpi-connect', 'status'], 15)
                 return self.send_bytes(json.dumps({'msg': o or 'no answer'}), 'application/json')
@@ -1042,7 +1074,8 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes(json.dumps(CMD), 'application/json')
             if p.path == '/led':
                 lq = urllib.parse.parse_qs(p.query)
-                if LEDS: LEDS.set_fx(lq.get('fx', [''])[0], lq.get('c', [''])[0])
+                if LEDS and 'night' in lq: LEDS.night(lq['night'][0] == '1')
+                elif LEDS: LEDS.set_fx(lq.get('fx', [''])[0], lq.get('c', [''])[0])
                 return self.send_bytes('ok', 'text/plain')
             if p.path == '/mode':
                 mq = urllib.parse.parse_qs(p.query)
@@ -1197,6 +1230,17 @@ class H(http.server.SimpleHTTPRequestHandler):
                 if c == 0:
                     return self.send_bytes(json.dumps({'msg': 'Restarting. The jumbotron comes back in about a minute.'}), 'application/json')
             return self.send_bytes(json.dumps({'msg': 'The Pi did not allow the restart.', 'log': tried}), 'application/json')
+        if path.startswith('/lights/') and LEDS:
+            c = path[8:]
+            if c == 'setup':
+                if not LIGHTS['busy']:
+                    LIGHTS.update(busy=True, ok=None, log='Starting'); threading.Thread(target=lights_setup, daemon=True).start()
+            elif c in ('t_colors', 't_ends', 't_rows', 't_chase', 'horn', 'pp', 'opp'): LEDS.set_fx(c)
+            elif c in ('more', 'fewer'): LEDS.total(1 if c == 'more' else -1); LEDS.set_fx('t_ends')
+            elif c == 'stop': LEDS.stop_test()
+            elif c in ('on', 'off'): LEDS.switch(c == 'on')
+            else: return self.send_bytes('no', 'text/plain', 404)
+            return self.send_bytes(json.dumps(lights_state()), 'application/json')
         if path == '/admin/connect':
             return self.send_bytes(json.dumps(admin_connect()), 'application/json')
         if path == '/hub/key':
@@ -1314,6 +1358,7 @@ class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = T
 if __name__ == '__main__':
     if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': threading.Thread(target=auto_update_loop, daemon=True).start()
     threading.Thread(target=track_loop, daemon=True).start()
+    if LEDS: LEDS.start()
     if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': start_watchdog()
     if POWER:
         try: POWER.start()
