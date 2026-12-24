@@ -463,6 +463,7 @@ def my_ip():
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('10.255.255.255', 1)); ip = s.getsockname()[0]; s.close(); return ip
     except Exception: return '127.0.0.1'
 
+BOOT = '%d-%d' % (time.time() * 1000, os.getpid())   # changes every time the helper starts
 def version():
     try: return open(os.path.join(HERE, 'VERSION.txt')).read().strip()
     except Exception: return '?'
@@ -977,8 +978,10 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <h1>Jumbotron controls</h1><div class=v>Version <span id=ver>__V__</span> · Bookmark this page: <b>__ADDR__</b></div>
 <div class=sec><h2>On the screen</h2><button onclick="cmd('test')">▶ Test game</button><button class=b2 onclick="cmd('stop')">■ Stop</button><button onclick="cmd('win')">Win screen</button><button onclick="cmd('credits')">★ Credits</button>
 <button class=b2 onclick="cmd('night_on')">☾ Night mode on</button><button class=b2 onclick="cmd('night_off')">☀ Night mode off</button><div class=o id=c1></div></div>
-<div class=sec><h2>Update</h2><input type=file id=zip accept=".zip"> <button onclick="upd()">Update</button><div class=o id=u></div>
-<div class=s>Updates also install by themselves within an hour. This is for when you don't want to wait.</div></div>
+<div class=sec><h2>Update</h2><button onclick="getnew()">Get the newest version</button><div class=o id=gn></div>
+<div class=s style="margin:4px 0 14px">One click. No file and no restart needed. It also checks by itself every 5 minutes, but never during a game.</div>
+<div class=s>Or install a zip file by hand:</div><input type=file id=zip accept=".zip"> <button onclick="upd()">Update</button><div class=o id=u></div>
+</div>
 <div class=sec><h2>Your sounds</h2><p style="opacity:.75;margin:4px 0 8px">Pick an MP3 from your computer and click Save. It is saved on the Pi only. The jumbotron uses it from the next restart of the screen (about 15 seconds).</p>
 <div>Hype music (big drop at 2:08): <input type=file id=s_hype accept=".mp3,audio/mpeg"> <button onclick="sup('hype')">Save</button></div>
 <div>Period ends, or an Islanders loss: <input type=file id=s_period_end accept=".mp3,audio/mpeg"> <button onclick="sup('period_end')">Save</button></div>
@@ -1022,8 +1025,11 @@ let LTT=0;function ltShow(j){$('lm').textContent=(j.msg||'')+(j.on===false?' The
 async function ltGet(){try{ltShow(await (await fetch('/admin/lights',{cache:'no-store'})).json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}ltGet();
 async function lt(c){try{const r=await fetch('/lights/'+c,{method:'POST'});if(!r.ok)throw 0;ltShow(await r.json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}
 async function cmd(c){show('c1','Sent.');try{const r=await fetch('/cmd/'+c,{method:'POST'});show('c1',r.ok?'Done: the jumbotron does it within 3 seconds.':'Did not work.')}catch(e){show('c1','No answer.')}}
+// the page reloads itself as soon as the jumbotron has restarted into a new version, so the new buttons always show
+const PV='__BOOT__';async function verWatch(){try{const j=await (await fetch('/info',{cache:'no-store'})).json();if(j.version&&(j.boot||'')!==PV){const r=await fetch('/',{cache:'no-store'});if(r.ok){location.reload();return;}}}catch(e){}setTimeout(verWatch,4000);}setTimeout(verWatch,4000);
+async function getnew(){show('gn','Checking GitHub… this can take up to a minute.');try{const j=await (await fetch('/admin/getnew',{method:'POST'})).json();show('gn',j.msg);}catch(e){show('gn','No answer from the jumbotron. Wait a minute and try again.');}}
 async function upd(){const f=$('zip').files[0];if(!f){show('u','Pick the zip file first.');return}show('u','Uploading…');const fd=new FormData();fd.append('zip',f);
- try{const r=await fetch('/update',{method:'POST',body:fd});show('u',r.ok?'Installed. The jumbotron reloads in about 15 seconds.':'That did not work: '+(await r.text()).replace(/<[^>]+>/g,' '));if(r.ok)setTimeout(()=>fetch('/info').then(r=>r.json()).then(()=>location.reload()).catch(()=>{}),15000)}catch(e){show('u','No answer from the jumbotron.')}}
+ try{const r=await fetch('/update',{method:'POST',body:fd});show('u',r.ok?'Installed. This page reloads by itself in a few seconds.':'That did not work: '+(await r.text()).replace(/<[^>]+>/g,' '));}catch(e){show('u','No answer from the jumbotron.')}}
 async function chk(){show('k','Checking… about 10 seconds');try{const j=await (await fetch('/check/run')).json();show('k',(j.steps||[]).map(s=>(s.ok?'✅ ':'❌ ')+s.txt).join('\\n')+(j.ppt?'\\n\\n<a href="/check/replay">Download the 3D replay data</a>':''))}catch(e){show('k','No answer.')}}
 async function fol(){const q=$('fl').value;try{const r=await fetch('/track/set',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'q='+encodeURIComponent(q)});const j=await r.json();show('f',r.ok?'Following '+j.q+'.':j.error)}catch(e){show('f','No answer.')}}
 async function unf(){await fetch('/track/clear',{method:'POST',headers:{'Accept':'application/json'}});show('f','Stopped.')}
@@ -1066,7 +1072,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             if not self.local_only():
                 if p.path in ('/', '/admin', '/controls'):
                     if not self.authed(): return self.hub_login()
-                    return self.send_bytes(HUB_PAGE.replace('__V__', version()).replace('__ADDR__', nice_address() or ('http://' + my_ip() + ':8765')), 'text/html; charset=utf-8')
+                    return self.send_bytes(HUB_PAGE.replace('__V__', version()).replace('__BOOT__', BOOT).replace('__ADDR__', nice_address() or ('http://' + my_ip() + ':8765')), 'text/html; charset=utf-8')
                 if p.path == '/auth/logout':
                     return self.redirect('/', 'jt=; Max-Age=0; Path=/')
                 if not self.authed():
@@ -1105,7 +1111,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                 saved = ''
                 try: saved = open(REPO_NAME_FILE).read().strip()
                 except Exception: pass
-                return self.send_bytes(json.dumps({'ip': my_ip(), 'version': version(), 'team': STATE.get('team', ''), 'team_at': STATE.get('team_at', 0), 'github': saved or 'not found yet', 'address': nice_address() or ('http://' + my_ip() + ':8765'), 'throttled': POWER.latest() if POWER else None}), 'application/json')
+                return self.send_bytes(json.dumps({'ip': my_ip(), 'boot': BOOT, 'version': version(), 'team': STATE.get('team', ''), 'team_at': STATE.get('team_at', 0), 'github': saved or 'not found yet', 'address': nice_address() or ('http://' + my_ip() + ':8765'), 'throttled': POWER.latest() if POWER else None}), 'application/json')
             if not self.local_only():  # the rest is only for the jumbotron screen itself
                 return self.send_bytes('Not available from other devices.', 'text/plain', 403)
             if p.path == '/cmd':
@@ -1281,6 +1287,11 @@ class H(http.server.SimpleHTTPRequestHandler):
             elif c == 'blink': return self.send_bytes(json.dumps({'msg': lights_blink()}), 'application/json')
             else: return self.send_bytes('no', 'text/plain', 404)
             return self.send_bytes(json.dumps(lights_state()), 'application/json')
+        if path == '/admin/getnew':
+            done, msg = github_update()
+            self.send_bytes(json.dumps({'msg': msg, 'ok': done}), 'application/json')
+            if done: threading.Thread(target=lambda: (time.sleep(1.5), restart_helper()), daemon=True).start()
+            return
         if path == '/admin/connect':
             return self.send_bytes(json.dumps(admin_connect()), 'application/json')
         if path == '/hub/key':
@@ -1343,7 +1354,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             self.send_bytes('<html><body style="font-family:Arial;background:#021d47;color:#fff;padding:40px">'
                             '<h1>Done!</h1><p style="font-size:22px">The jumbotron is updating itself. In about 15 seconds the new version is on the screen.</p></body></html>',
                             'text/html; charset=utf-8')
-            threading.Timer(1.5, lambda: os._exit(0)).start()  # launch.sh starts the new helper right away
+            threading.Timer(1.5, restart_helper).start()
         except Exception as e:
             self.send_bytes('<html><body style="font-family:Arial;padding:40px"><h1>That did not work</h1><p style="font-size:20px">%s</p>'
                             '<p><a href="/update">Try again</a></p></body></html>' % e, 'text/html; charset=utf-8', 400)
@@ -1366,24 +1377,39 @@ def repo_name():
     try: return open(REPO_NAME_FILE).read().strip()
     except Exception: return ''
 STATE = {'mode': 'boot', 'mode_at': 0}
+UPD = {'lock': threading.Lock(), 'last': ''}
+def restart_helper():
+    # becomes the new version in place, so it does not depend on launch.sh being there to start it again
+    try: sys.stdout.flush(); os.execv(sys.executable, [sys.executable, os.path.join(HERE, 'jumbotron_server.py')])
+    except Exception: os._exit(0)
+def game_on():
+    return STATE['mode'] in ('live', 'int', 'pre') and time.time() - STATE['mode_at'] < 120
+def github_update():
+    """Installs whatever version is on GitHub if it differs from ours. Returns (installed, words for the control page)."""
+    if game_on(): return False, 'A game is on, so nothing was installed. It will update by itself after the game.'
+    if not UPD['lock'].acquire(blocking=False): return False, 'It is already updating. Give it a minute.'
+    try:
+        name = repo_name()
+        if not name: return False, 'Could not find the GitHub folder. Is the Pi on the Wi-Fi?'
+        req = urllib.request.Request('https://raw.githubusercontent.com/%s/main/VERSION.txt?t=%d' % (name, time.time()), headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'})
+        with urllib.request.urlopen(req, timeout=15) as r: remote = r.read().decode().strip()
+        if not remote or remote == version(): return False, '✔ You already have the newest version (%s).' % version()
+        req = urllib.request.Request('https://codeload.github.com/%s/zip/refs/heads/main' % name, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=90) as r: data = r.read()
+        old = version(); install_zip(data); problem('updated from GitHub: %s to %s' % (old, version()))
+        return True, 'Version %s is installed. This page reloads by itself in a few seconds.' % version()
+    except Exception as e:
+        t = 'the update from GitHub did not work: %s' % e
+        if UPD['last'] != t: UPD['last'] = t; problem(t)
+        return False, 'That did not work: %s' % e
+    finally: UPD['lock'].release()
 def auto_update_loop():
-    time.sleep(90)
+    time.sleep(25)
     while True:
         try:
-            busy = STATE['mode'] in ('live', 'int', 'pre') and time.time() - STATE['mode_at'] < 120
-            if not busy:
-                name = repo_name()
-                if not name: raise ValueError('GitHub folder not found')
-                req = urllib.request.Request('https://raw.githubusercontent.com/%s/main/VERSION.txt?t=%d' % (name, time.time()), headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'})
-                with urllib.request.urlopen(req, timeout=15) as r: remote = r.read().decode().strip()
-                if remote and remote != version():
-                    req = urllib.request.Request('https://codeload.github.com/%s/zip/refs/heads/main' % name, headers={'User-Agent': 'Mozilla/5.0'})
-                    with urllib.request.urlopen(req, timeout=60) as r: data = r.read()
-                    install_zip(data)
-                    os._exit(0)  # launch.sh restarts the helper; the screen reloads itself
-        except Exception:
-            pass
-        time.sleep(3600)
+            if github_update()[0]: time.sleep(1); restart_helper()
+        except Exception: pass
+        time.sleep(300)
 
 def start_watchdog():
     # the watchdog runs on its own, so it can restart this helper if it ever gets stuck
