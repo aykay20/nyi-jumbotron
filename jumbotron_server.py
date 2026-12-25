@@ -3,7 +3,7 @@
 #  - shows the screen files to the browser
 #  - fetches NHL data, logos, photos and goal-replay data for it
 #  - lets you update the jumbotron from any computer on your Wi-Fi: http://<pi address>:8765/update
-import http.server, socketserver, urllib.request, urllib.parse, urllib.error, os, time, threading, json, socket, zipfile, io, shutil, tempfile, sys
+import math, http.server, socketserver, urllib.request, urllib.parse, urllib.error, os, time, threading, json, socket, zipfile, io, shutil, tempfile, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 NHL = os.environ.get('JUMBO_NHL', 'https://api-web.nhle.com/v1/')
 IMG_HOSTS = ('assets.nhle.com',)
@@ -513,6 +513,37 @@ def earthcam():
 
 # ---------- AK's own sounds: a second copy outside the program folder, put back if one ever goes missing ----------
 SOUND_SLOTS = ('hype', 'period_end', 'penalty', 'penalty_opp', 'fight')
+# ---- when Shabbos starts and ends in Far Rockaway (11691). Worked out here from the sun, so it needs no internet. Checked against MyZmanim's page for 11691:
+# their sunset is the sun 0.833 degrees down, their '3 stars' is 8.5 degrees down, and candle lighting is 18 minutes before sunset
+SHABBOS_FILE = os.path.join(os.path.expanduser('~'), '.jumbotron-shabbos.json')
+def shabbos_set(**k):
+    try: c = json.load(open(SHABBOS_FILE))
+    except Exception: c = {}
+    c = {'on': c.get('on', True) is not False, 'end': c.get('end') if c.get('end') in ('72', 'stars') else '72'}
+    if k:
+        c.update(k); t = SHABBOS_FILE + '.tmp'
+        with open(t, 'w') as f: json.dump(c, f)
+        os.replace(t, SHABBOS_FILE)
+    return c
+def sun_down(noon, deg):
+    import leds
+    a, b = noon, noon + 9 * 3600     # the sun only goes down between midday and 9 hours later
+    while b - a > .5:
+        m = (a + b) / 2
+        if leds.sun_height(m, 40.601, -73.762) > -deg: a = m
+        else: b = m
+    return a
+def shabbos(now=None):
+    now = now or time.time(); c = shabbos_set(); day = int(now // 86400) - 8
+    while True:
+        day += 1
+        if time.gmtime(day * 86400).tm_wday != 4: continue
+        noon = day * 86400 + 17 * 3600; s = sun_down(noon, .833) - 18 * 60; sat = noon + 86400
+        stars = sun_down(sat, 8.5); r72 = sun_down(sat, .833) + 72 * 60
+        up = lambda t: math.ceil(t / 60) * 60
+        e = up(stars if c['end'] == 'stars' else r72)
+        if e + 6 * 3600 > now: return {'s': int(s // 60 * 60), 'e': e, 'stars': up(stars), 'r72': up(r72), 'on': c['on'], 'end': c['end']}
+
 SOUND_COPY = os.path.expanduser('~/.jumbotron-sounds')
 def sound_names():
     try: d = json.load(open(os.path.join(HERE, 'sounds', 'names.json'))); return d if isinstance(d, dict) else {}
@@ -1029,6 +1060,10 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=sec><h2>On the screen</h2><button onclick="cmd('test')">▶ Test game</button><button class=b2 onclick="cmd('stop')">■ Stop</button><button onclick="cmd('win')">Win screen</button><button onclick="cmd('credits')">★ Credits</button>
 <button onclick="cmd('kosel')">Show the Kosel (EarthCam)</button><button onclick="cmd('planes')">✈ Show the planes</button>
 <button class=b2 onclick="cmd('night_on')">☾ Night mode on</button><button class=b2 onclick="cmd('night_off')">☀ Night mode off</button><div class=o id=c1></div></div>
+<div class=sec><h2>Shabbos</h2><div class=o id=sh style="margin:0 0 10px">Checking…</div>
+<div class=s>The Kosel opens by itself at candle lighting and closes when Shabbos ends. An Islanders game still takes over 1 hour before it starts.</div>
+<div class=s style="margin-top:12px"><b>Shabbos ends at</b></div><button id=sh72 onclick="shab('72')">72 minutes</button><button id=shst onclick="shab('stars')">3 stars</button>
+<div class=s style="margin-top:12px"><b>Open the Kosel by itself</b></div><button id=shon onclick="shab('on')">On</button><button id=shoff onclick="shab('off')">Off</button></div>
 <div class=sec><h2>Update</h2><button onclick="getnew()">Get the newest version</button><div class=o id=gn></div>
 <div class=s style="margin:4px 0 14px">One click. No file and no restart needed. It also checks by itself every 5 minutes, but never during a game.</div>
 <div class=s>Or install a zip file by hand:</div><input type=file id=zip accept=".zip"> <button onclick="upd()">Update</button><div class=o id=u></div>
@@ -1092,6 +1127,10 @@ function ltSaid(c,j){let b=$('ltbar');if(!b){b=document.createElement('div');b.i
  const off=j&&j.on===false&&!/^t_/.test(j.fx||'')&&c!=='off';b.style.background=!j?'#a32020':off?'#8a5a00':'#1b7a38';
  b.textContent=!j?'✖ The jumbotron did not answer. Nothing was sent.':'✔ The Pi got it at '+new Date().toLocaleTimeString()+': '+(LTN[c]||c)+(off?'. But the lights are switched OFF, so click Lights on.':'');
  b.style.display='block';clearTimeout(b.t);b.t=setTimeout(()=>b.style.display='none',9000);}
+function shShow(j){const t=x=>new Date(x*1000).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}),d=new Date(j.s*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'long',month:'long',day:'numeric'});
+ $('sh').textContent=d+'\\nCandle lighting: '+t(j.s)+'\\nShabbos ends: '+t(j.stars)+' (3 stars) or '+t(j.r72)+' (72 minutes)\\nUsing now: '+t(j.e)+(j.on?'':'\\nThe Kosel will NOT open by itself.');
+ for(const [i,on] of [['sh72',j.end==='72'],['shst',j.end!=='72'],['shon',j.on],['shoff',!j.on]])$(i).style.background=on?'#f47a2a':'#0a5aa8';}
+async function shab(k){try{const r=await fetch('/shabbos'+(k?'/'+k:''),k?{method:'POST'}:{cache:'no-store'});if(!r.ok)throw 0;shShow(await r.json());}catch(e){$('sh').textContent='No answer from the jumbotron.';}}shab();
 async function cmd(c){show('c1','Sent.');try{const r=await fetch('/cmd/'+c,{method:'POST'});show('c1',r.ok?'Done: the jumbotron does it within 3 seconds.':'Did not work.')}catch(e){show('c1','No answer.')}}
 // the page reloads itself as soon as the jumbotron has restarted into a new version, so the new buttons always show
 const PV='__BOOT__';async function verWatch(){try{const j=await (await fetch('/info',{cache:'no-store'})).json();if(j.version&&(j.boot||'')!==PV){const r=await fetch('/',{cache:'no-store'});if(r.ok){location.reload();return;}}}catch(e){}setTimeout(verWatch,4000);}setTimeout(verWatch,4000);
@@ -1163,6 +1202,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                     if os.path.isfile(f) and os.path.getsize(f): m = os.path.getmtime(f); out[k] = {'name': names.get(k, ''), 'at': int(m), 'when': time.strftime('%b %d, %I:%M %p', time.localtime(m)).replace(' 0', ' ')}
                     else: out[k] = None
                 return self.send_bytes(json.dumps(out), 'application/json')
+            if p.path == '/shabbos': return self.send_bytes(json.dumps(shabbos()), 'application/json')
             if p.path == '/admin/lights':
                 return self.send_bytes(json.dumps(lights_state()), 'application/json')
             if p.path == '/admin/status':
@@ -1437,6 +1477,12 @@ class H(http.server.SimpleHTTPRequestHandler):
             with open(os.path.join(HERE, 'sounds', 'names.json'), 'w') as f: json.dump(names, f)
             keep_sounds()
             return self.send_bytes('ok', 'text/plain')
+        if path.startswith('/shabbos/'):
+            k = path[9:]
+            if k in ('on', 'off'): shabbos_set(on=k == 'on')
+            elif k in ('72', 'stars'): shabbos_set(end=k)
+            else: return self.send_error(404)
+            return self.send_bytes(json.dumps(shabbos()), 'application/json')
         if path.startswith('/cmd/'):
             c = path[5:]
             if c not in ('check', 'test', 'stop', 'win', 'credits', 'kosel', 'planes', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_hype', 'snd_penalty', 'snd_penalty_opp', 'snd_fight', 'reload') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)

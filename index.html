@@ -1563,7 +1563,7 @@ function ftTick(){const on=ftWanted();
  if(FT)FT.style.display=on?'block':'none';return on;}
 window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}if(FT&&e.source===FT.contentWindow&&e.data==='ft:kosel')koOpen();});
 // ---- the Kosel, live: the Western Wall Heritage Foundation's own player, the same one that is on each of its three camera pages (thekotel.org).
-// Opens only when it's tapped, then stays on by itself (all of Shabbos). An Islanders game takes the screen 1 hour before it starts, and the
+// Opens when it's tapped, or by itself for Shabbos, then stays on. An Islanders game takes the screen 1 hour before it starts, and the
 // Kosel comes back 20 minutes after it ends, for up to 30 hours after the tap ----
 const KO_CAMS=[['The Wall','djkmgg','#8a7350'],['Prayer plaza','djkmfd','#6f6a58'],["Wilson's Arch",'djkmfc','#6b5136'],['EarthCam','earthcam','#2f5a7a']],KO_MAX=30*3600e3;
 let koId='',koAlive=0,koAsk=0,koPing=0,KO=null,KO_AT=0,KO_CAM=0,KO_PICK=false,koBar=null,koBarT=0;
@@ -1572,7 +1572,15 @@ function koSave(){try{localStorage.setItem('jt.kosel',KO_AT);localStorage.setIte
 function koOpen(){closeMenu();KO_AT=Date.now();KO_PICK=true;koSnd=false;koSave();koGone();koTick();}
 function koClose(){KO_AT=0;KO_PICK=false;koSave();koGone();FT_OFF=0;}
 function koGone(){clearTimeout(koBarT);if(KO){KO.remove();KO=null;koBar=null;}}
-function koWanted(){if(!KO_AT||DEMO||TEST)return false;if(Date.now()-KO_AT>KO_MAX){KO_AT=0;koSave();return false;}
+// Shabbos (times come from the helper program, for 11691): the Kosel opens by itself at candle lighting on EarthCam, the one camera that runs on Shabbos,
+// and closes when Shabbos ends. Closed by hand in the middle of Shabbos: it stays closed until next week
+let SHB=null,shbAsk=0,shbDid=0;try{SHB=JSON.parse(localStorage.getItem('jt.shabbos')||'null');shbDid=+localStorage.getItem('jt.shabdid')||0;}catch(e){}
+function shbTick(){const n=Date.now();if(n>shbAsk||shbAsk-n>6e5){shbAsk=n+60e3;fetch('/shabbos',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(!(j.s>0&&j.e>j.s))return;SHB=j;try{localStorage.setItem('jt.shabbos',JSON.stringify(j));}catch(e){}}).catch(()=>{});}
+ if(!SHB)return;const s=SHB.s*1000,e=SHB.e*1000;
+ if(SHB.on&&n>=s&&n<e&&Math.abs(shbDid-s)>864e5){shbDid=s;try{localStorage.setItem('jt.shabdid',s);}catch(x){}KO_AT=n;KO_PICK=false;koSnd=false;KO_CAM=KO_CAMS.findIndex(c=>c[1]==='earthcam');koSave();koGone();koAuto=true;}
+ if(SHB.on&&KO_AT&&n>=e&&KO_AT<e){koClose();}}
+let koAuto=false;
+function koWanted(){shbTick();if(!KO_AT||DEMO||TEST)return false;if(Date.now()-KO_AT>KO_MAX){KO_AT=0;koSave();return false;}
  const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE)return false;
  if(S.mode==='next')return true;return S.mode==='final'&&!!S.finalAt&&(Date.now()-S.finalAt>FT_AFTER||KO_AT>S.finalAt);}
 function koTick(){const on=koWanted();if(!on){if(KO)koGone();return false;}
@@ -1605,7 +1613,7 @@ function koDraw(){if(!KO)return;clearTimeout(koBarT);KO.replaceChildren();koBar=
  // EarthCam: nothing in the video can be touched, so a tap anywhere brings up the buttons. The Kosel's own player needs its play button, so there the corner button does it
  if(KO_CAMS[KO_CAM][1]==='earthcam'){const t=document.createElement('div');t.style.cssText='position:absolute;inset:0;z-index:2';t.onclick=e=>{e.stopPropagation();koShow();};KO.appendChild(t);}
  const m=koBtn(KO,'☰ MENU',koShow,'#f47a2a');m.className='kom';m.style.cssText+=';position:absolute;right:14px;top:14px;z-index:3;padding:16px 22px;font-size:22px;box-shadow:0 3px 14px rgba(0,0,0,.6)';
- if(KO_CAMS[KO_CAM][1]==='earthcam')m.style.display='none';koShow();}
+ if(KO_CAMS[KO_CAM][1]==='earthcam')m.style.display='none';if(koAuto)koAuto=false;else koShow();}
 function koHide(){clearTimeout(koBarT);if(koBar){koBar.remove();koBar=null;}}
 function koShow(){if(koBar){koHide();return;}koBar=document.createElement('div');koBar.style.cssText='position:absolute;left:0;right:0;bottom:0;z-index:4;background:rgba(0,8,22,.94);border-top:5px solid #f47a2a;padding:12px 10px 14px';
  const row=t=>{const r=document.createElement('div');r.style.cssText='display:flex;gap:10px;justify-content:center;align-items:center;margin-top:8px';const l=document.createElement('div');l.textContent=t;l.style.cssText='font:800 16px BS,sans-serif;letter-spacing:2px;color:#f7a35c;width:92px;text-align:right;margin-right:4px';r.appendChild(l);koBar.appendChild(r);return r;};
