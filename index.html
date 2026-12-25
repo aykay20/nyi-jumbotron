@@ -1561,61 +1561,48 @@ function ftTick(){const on=ftWanted();
  if(on&&!FT){FT=document.createElement('iframe');FT.src='tracker/index.html?v='+encodeURIComponent(MYVER||Date.now());FT.allow='autoplay';FT.setAttribute('frameborder','0');FT.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:5;background:#000';document.body.appendChild(FT);}
  if(FT)FT.style.display=on?'block':'none';return on;}
 window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}if(FT&&e.source===FT.contentWindow&&e.data==='ft:kosel')koOpen();});
-// ---- the Kosel, live: opens only when it's tapped, then stays on by itself (all of Shabbos). An Islanders game takes the screen
-// 1 hour before it starts, and the Kosel comes back 20 minutes after it ends, for up to 30 hours after the tap ----
-let KO=null,KO_AT=0,KOC={cams:[],other:[],why:''},KO_CAM=0,KO_CHECK=false,KO_PICK=false,KO_SND=false,koBar=null,koBarT=0,koLast=0,koNext=0,koList=0;const KO_MAX=30*3600e3;
-try{KO_AT=+localStorage.getItem('jt.kosel')||0;KO_CAM=+localStorage.getItem('jt.koselcam')||0;}catch(e){}
+// ---- the Kosel, live: the Western Wall Heritage Foundation's own player, the same one that is on each of its three camera pages (thekotel.org).
+// Opens only when it's tapped, then stays on by itself (all of Shabbos). An Islanders game takes the screen 1 hour before it starts, and the
+// Kosel comes back 20 minutes after it ends, for up to 30 hours after the tap ----
+const KO_CAMS=[['The Wall','djkmgg','#8a7350'],['Prayer plaza','djkmfd','#6f6a58'],["Wilson's Arch",'djkmfc','#6b5136'],['EarthCam','earthcam','#2f5a7a']],KO_MAX=30*3600e3;
+let koId='',koAlive=0,koAsk=0,koPing=0,KO=null,KO_AT=0,KO_CAM=0,KO_PICK=false,koBar=null,koBarT=0;
+try{KO_AT=+localStorage.getItem('jt.kosel')||0;KO_CAM=+localStorage.getItem('jt.koselcam')||0;}catch(e){}if(!KO_CAMS[KO_CAM])KO_CAM=0;
 function koSave(){try{localStorage.setItem('jt.kosel',KO_AT);localStorage.setItem('jt.koselcam',KO_CAM);}catch(e){}}
-function koOpen(){closeMenu();KO_AT=Date.now();KO_CHECK=false;KO_PICK=true;KO_SND=false;koSave();koTick();}
-function koClose(){KO_AT=0;koSave();koGone();FT_OFF=0;}
-function koGone(){if(KO){KO.remove();KO=null;koBar=null;}}
+function koOpen(){closeMenu();KO_AT=Date.now();KO_PICK=true;koSave();koGone();koTick();}
+function koClose(){KO_AT=0;KO_PICK=false;koSave();koGone();FT_OFF=0;}
+function koGone(){clearTimeout(koBarT);if(KO){KO.remove();KO=null;koBar=null;}}
 function koWanted(){if(!KO_AT||DEMO||TEST)return false;if(Date.now()-KO_AT>KO_MAX){KO_AT=0;koSave();return false;}
  const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE)return false;
  if(S.mode==='next')return true;return S.mode==='final'&&!!S.finalAt&&(Date.now()-S.finalAt>FT_AFTER||KO_AT>S.finalAt);}
 function koTick(){const on=koWanted();if(!on){if(KO)koGone();return false;}
  if(FT){FT.remove();FT=null;}// the plane screen is switched off meanwhile: no alerts or sounds over the Kosel
- if(!KO){KO=document.createElement('div');KO.style.cssText='position:fixed;inset:0;z-index:12;background:#04101f;overflow:hidden;color:#fff;font-family:BS,sans-serif';document.body.appendChild(KO);koDraw();koLoad();}
- const n=performance.now();if(n-koList>5*60e3)koLoad();
- if(n>koNext){koNext=n+5000;KO.querySelectorAll('iframe').forEach(f=>{try{f.contentWindow.postMessage('{"event":"listening","id":1}','*');}catch(e){}});
-  if(KOC.cams.length&&!KO_PICK&&n-koLast>90e3){koLast=n;koDraw();}}// the video stopped for 90 seconds: load it again
- return true;}
-async function koLoad(){koList=performance.now();try{const j=await (await fetch('/kosel',{cache:'no-store'})).json();const was=JSON.stringify([KOC.cams.map(c=>c.id),KOC.other.map(c=>c.id)]),cur=(KOC.cams[KO_CAM]||{}).id;KOC=j;
-  const same=j.cams.findIndex(c=>c.id===cur);if(cur&&same>=0)KO_CAM=same;if(KO_CAM>=j.cams.length)KO_CAM=0;
-  const now=JSON.stringify([j.cams.map(c=>c.id),j.other.map(c=>c.id)]);if(!cur||same<0||((KO_CHECK||KO_PICK)&&was!==now))koDraw();}catch(e){KOC.why='The helper program did not answer.';if(!KOC.cams.length)koDraw();koList-=4.5*60e3;}}
-function koFrame(id,css){const f=document.createElement('iframe');f.src='https://www.youtube.com/embed/'+encodeURIComponent(id)+'?autoplay=1&mute=1&controls=0&playsinline=1&rel=0&iv_load_policy=3&enablejsapi=1&origin='+encodeURIComponent(location.origin);
- f.allow='autoplay; encrypted-media';f.referrerPolicy='strict-origin-when-cross-origin';f.setAttribute('frameborder','0');f.style.cssText='position:absolute;border:0;background:#04101f;'+css;return f;}
-function koDraw(){if(!KO)return;KO.replaceChildren();koBar=null;koLast=performance.now();
- const msg=t=>{const d=document.createElement('div');d.textContent=t;d.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 80px;font:800 30px BS,sans-serif;letter-spacing:1px';KO.appendChild(d);};
- const c=KOC.cams[KO_CAM];
- if(c&&KO_PICK){koPick();return;}
- if(!c)msg(KOC.why||'Connecting to the Kosel…');
- else if(KO_CHECK){const o=KOC.other[0];const lab=(t,x)=>{const d=document.createElement('div');d.textContent=t;d.style.cssText='position:absolute;top:70px;left:'+x+';width:50%;text-align:center;font:800 24px BS,sans-serif';KO.appendChild(d);};
-  lab('THE KOSEL\'S OWN CAMERA','0');lab('A DIFFERENT GROUP\'S CAMERA','50%');KO.appendChild(koFrame(c.id,'left:.5%;width:49%;top:120px;height:27.6vw'));
-  if(o)KO.appendChild(koFrame(o.id,'left:50.5%;width:49%;top:120px;height:27.6vw'));else{const d=document.createElement('div');d.textContent='Not live right now';d.style.cssText='position:absolute;left:50%;width:50%;top:240px;text-align:center;font:700 24px BS,sans-serif;opacity:.7';KO.appendChild(d);}
-  const q=document.createElement('div');q.textContent='Same people at the same moment on both sides = really live';q.style.cssText='position:absolute;left:0;right:0;top:calc(140px + 27.6vw);text-align:center;font:800 26px BS,sans-serif;color:#f7a35c';KO.appendChild(q);}
- else KO.appendChild(koFrame(c.id,'left:50%;top:50%;width:max(100vw,177.78vh);height:max(100vh,56.25vw);transform:translate(-50%,-50%)'));
- const tap=document.createElement('div');tap.style.cssText='position:absolute;inset:0;z-index:2';tap.onpointerdown=e=>{e.stopPropagation();koBar?koHide():koShow();};KO.appendChild(tap);if(!c||KO_CHECK)koShow();}
-// the choice of angles: a big picture of each camera, one tap to open it
-function koPick(){const h=document.createElement('div');h.textContent='CHOOSE A VIEW OF THE KOSEL';h.style.cssText='position:absolute;left:0;right:0;top:46px;text-align:center;font:900 34px BS,sans-serif;letter-spacing:3px';KO.appendChild(h);
- const row=document.createElement('div');row.style.cssText='position:absolute;left:24px;right:24px;top:130px;display:flex;gap:20px;justify-content:center';KO.appendChild(row);
- KOC.cams.slice(0,4).forEach((c,i)=>{const b=document.createElement('button');b.style.cssText='flex:1;max-width:440px;min-width:0;padding:0;border:4px solid '+(i===KO_CAM?'#f47a2a':'#2b5c94')+';border-radius:14px;overflow:hidden;background:#0a2a52;color:#fff;font:800 26px BS,sans-serif';
-  const p=document.createElement('div');p.style.cssText='height:220px;background:#123a6b center/cover no-repeat url("https://i.ytimg.com/vi/'+encodeURIComponent(c.id)+'/mqdefault_live.jpg?'+Math.floor(Date.now()/6e4)+'")';b.appendChild(p);
-  const t=document.createElement('div');t.textContent=c.name;t.style.cssText='padding:20px 6px';b.appendChild(t);b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();KO_CAM=i;KO_PICK=false;koSave();koDraw();};row.appendChild(b);});
- const bt=document.createElement('div');bt.style.cssText='position:absolute;left:0;right:0;bottom:34px;display:flex;gap:14px;justify-content:center';KO.appendChild(bt);
- const B=(t,fn,bg)=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='font:800 21px BS,sans-serif;color:#fff;border:0;border-radius:8px;padding:15px 24px;background:'+bg;b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();fn();};bt.appendChild(b);};
- B('Check if it\'s live',()=>{KO_PICK=false;KO_CHECK=true;koDraw();},'#123a6b');B('✕ Close',koClose,'#c62828');}
-function koHide(){clearTimeout(koBarT);if(koBar){koBar.remove();koBar=null;}}
-function koShow(){koHide();koBar=document.createElement('div');koBar.style.cssText='position:absolute;left:0;right:0;bottom:0;z-index:3;background:rgba(0,8,22,.92);padding:12px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center';koBar.onpointerdown=e=>e.stopPropagation();
- const B=(t,fn,bg)=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='font:800 21px BS,sans-serif;color:#fff;border:0;border-radius:8px;padding:14px 18px;background:'+(bg||'#0a5aa8');b.onclick=e=>{e.stopPropagation();fn();};koBar.appendChild(b);};
- if(!KO_CHECK)KOC.cams.slice(0,4).forEach((c,i)=>B(c.name,()=>{KO_CAM=i;koSave();koDraw();if(!KO_CHECK)koShow();},i===KO_CAM?'#f47a2a':''));
- if(KOC.cams.length&&!KO_CHECK)B(KO_SND?'Sound off':'Sound on',()=>{KO_SND=!KO_SND;const f=KO.querySelector('iframe');['playVideo',KO_SND?'unMute':'mute'].forEach(x=>{try{f.contentWindow.postMessage(JSON.stringify({event:'command',func:x,args:[]}),'*');}catch(e){}});koShow();},'#123a6b');
- if(KO_CHECK)B('Back to the views',()=>{KO_CHECK=false;KO_PICK=true;koDraw();},'#123a6b');
- B('✕ Close',koClose,'#c62828');KO.appendChild(koBar);if(KOC.cams.length&&!KO_CHECK)koBarT=setTimeout(koHide,8000);}
+ if(!KO){KO=document.createElement('div');KO.style.cssText='position:fixed;inset:0;z-index:12;background:#04101f;overflow:hidden;color:#fff;font-family:BS,sans-serif';KO.addEventListener('pointerdown',e=>e.stopPropagation());document.body.appendChild(KO);koDraw();}
+ if(!KO_PICK&&KO_CAMS[KO_CAM][1]==='earthcam')koEarth();return true;}
+// EarthCam's camera: the helper program first checks that it is theirs, that it is the Western Wall and that it is live. Nothing else is ever shown.
+function koEarth(){const n=performance.now();if(n>koAsk){koAsk=n+(koId?5*60e3:45e3);fetch('/earthcam',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(!KO||KO_PICK||KO_CAMS[KO_CAM][1]!=='earthcam')return;
+   if(j.id&&j.id!==koId){koId=j.id;koPlay();}else if(!j.id&&!koId)koMsg(j.why);else if(!j.id&&n-koAlive>90e3){koId='';koMsg(j.why);}}).catch(()=>{if(!koId)koMsg('The helper program did not answer');});}
+ if(n>koPing){koPing=n+5000;const f=KO.querySelector('iframe');if(f)try{f.contentWindow.postMessage('{"event":"listening","id":1}','*');}catch(e){}}
+ if(koId&&n-koAlive>90e3)koPlay();}// stopped for 90 seconds: load it again
+function koMsg(t){const m=KO&&KO.querySelector('.kov');if(m){m.replaceChildren();m.textContent=t;}}
+function koPlay(){const m=KO&&KO.querySelector('.kov');if(!m)return;koAlive=performance.now();m.replaceChildren();const f=document.createElement('iframe');
+ f.src='https://www.youtube.com/embed/'+encodeURIComponent(koId)+'?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&origin='+encodeURIComponent(location.origin);f.allow='autoplay; encrypted-media; fullscreen';f.referrerPolicy='strict-origin-when-cross-origin';
+ f.setAttribute('frameborder','0');f.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0';m.appendChild(f);}
 window.addEventListener('message',e=>{if(!KO||e.origin!=='https://www.youtube.com'||typeof e.data!=='string')return;const f=KO.querySelector('iframe');if(!f||e.source!==f.contentWindow)return;
- try{const j=JSON.parse(e.data),i=j.info;if(j.event==='onError'){noteProblem('the Kosel video said error '+i);return;}const st=i&&typeof i==='object'?i.playerState:undefined;
-  if(st===1||(i&&i.currentTime!=null&&i.currentTime!==KO._ct)){koLast=performance.now();if(i.currentTime!=null)KO._ct=i.currentTime;}
-  if(st===2)f.contentWindow.postMessage('{"event":"command","func":"playVideo","args":[]}','*');}catch(x){}});
-
+ try{const j=JSON.parse(e.data),i=j.info;if(j.event==='onError'){noteProblem('the EarthCam video said error '+i);koId='';koAsk=performance.now()+60e3;koMsg(i===101||i===150||i===153?'EarthCam doesn\'t allow this video on other screens':'EarthCam\'s video has a problem (error '+i+')');return;}
+  if(i&&typeof i==='object'&&(i.playerState===1||(i.currentTime!=null&&i.currentTime!==KO._ct))){koAlive=performance.now();KO._ct=i.currentTime;}}catch(x){}});
+function koBtn(to,t,fn,bg){const b=document.createElement('button');b.textContent=t;b.style.cssText='font:800 21px BS,sans-serif;color:#fff;border:0;border-radius:8px;padding:15px 22px;background:'+bg;b.onclick=e=>{e.stopPropagation();fn();};to.appendChild(b);return b;}
+function koDraw(){if(!KO)return;clearTimeout(koBarT);KO.replaceChildren();koBar=null;
+ if(KO_PICK){const h=document.createElement('div');h.textContent='CHOOSE A VIEW OF THE KOSEL';h.style.cssText='position:absolute;left:0;right:0;top:56px;text-align:center;font:900 36px BS,sans-serif;letter-spacing:3px';KO.appendChild(h);
+  const row=document.createElement('div');row.style.cssText='position:absolute;left:30px;right:30px;top:150px;height:280px;display:flex;gap:22px';KO.appendChild(row);
+  KO_CAMS.forEach(([n,,c],i)=>{const b=koBtn(row,n,()=>{KO_CAM=i;KO_PICK=false;koSave();koDraw();},'linear-gradient(160deg,'+c+',#1b2230)');b.style.flex='1';b.style.fontSize='30px';b.style.borderRadius='16px';});
+  const f=document.createElement('div');f.style.cssText='position:absolute;left:0;right:0;bottom:44px;text-align:center';KO.appendChild(f);koBtn(f,'✕ Close',koClose,'#c62828');return;}
+ if(KO_CAMS[KO_CAM][1]==='earthcam'){koId='';koAsk=0;koAlive=performance.now();const d=document.createElement('div');d.className='kov';d.textContent='Checking EarthCam…';d.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 90px;font:800 30px BS,sans-serif';KO.appendChild(d);}
+ else{const v=document.createElement('iframe');v.src='https://wm.cast-tv.com/player;clid=23595;movId='+KO_CAMS[KO_CAM][1];v.allow='autoplay; fullscreen; encrypted-media';v.allowFullscreen=true;v.setAttribute('frameborder','0');
+ v.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0;background:#000';KO.appendChild(v);}
+ // the video keeps its own play and sound buttons, so taps go to it; this small button brings up the choice of views
+ const m=koBtn(KO,'Views',koShow,'rgba(4,16,31,.62)');m.style.cssText+=';position:absolute;right:12px;top:12px;z-index:2;padding:12px 18px;font-size:18px;opacity:.75';}
+function koShow(){clearTimeout(koBarT);if(koBar){koBar.remove();koBar=null;return;}koBar=document.createElement('div');koBar.style.cssText='position:absolute;left:0;right:0;top:0;z-index:3;background:rgba(0,8,22,.92);padding:14px;display:flex;gap:12px;justify-content:center';
+ KO_CAMS.forEach(([n],i)=>koBtn(koBar,n,()=>{KO_CAM=i;koSave();koDraw();},i===KO_CAM?'#f47a2a':'#0a5aa8'));koBtn(koBar,'✕ Close',koClose,'#c62828');KO.appendChild(koBar);koBarT=setTimeout(()=>{if(koBar){koBar.remove();koBar=null;}},8000);}
 
 function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
  try{
