@@ -55,7 +55,7 @@ def set_fx(fx, color=None, then=None, pos=None, cd=None, team=None):
         if _busy(now): return                     # a light test or a one-time effect is not cut off by the plane screen or a quiet game
         if STATE['fx'] == fx: return              # already showing: don't start it over
     if fx == 'song' and not _same_song():
-        if cd is None or cd > 11: return
+        if cd is None or cd > 11 or cd < -12: return
         fx = 'count'
     if fx in ('song', 'count'):
         fresh = STATE['fx'] != fx
@@ -110,7 +110,7 @@ def places(n):
     hidden = n - 2 * ROW
     if not 0 <= hidden <= 12: return [(0, i) for i in range(n)]    # not counted yet: treat it as one long row
     return [(0, i) for i in range(ROW)] + [None] * hidden + [(1, i) for i in range(ROW)]
-def _dim(c, k): return tuple(max(0, min(255, int(v * k))) for v in c)
+def _dim(c, k): return tuple(max(0.0, min(255.0, v * k)) for v in c)      # exact here; _true() rounds at the very end
 def _rnd(i, step, seed=0): return (math.sin(i * 12.9898 + step * 78.233 + seed * 37.719) * 43758.5453) % 1.0
 def _comet(i, head, tail, back=False):
     """How bright place i is for a light running around the box with a fading tail (0 to 1)."""
@@ -138,17 +138,18 @@ def _party(row, i, t, wild):
         r = _rnd(i + row * ROW, int(t * 12)); c = _dim(ORANGE if _rnd(i + row * ROW, int(t * 12), 1) > .5 else BLUE, .08 + .92 * r * r)
     else:              # a chase that keeps changing its mind: it turns around every 0.6 seconds
         saw = u % 1.2; x = saw if saw < .6 else 1.2 - saw; c = _dim(a, 1) if (i + x * spin * 1.4 * way + row * 2) % 5 < 2.4 else _dim(b, .3)
-    if wild and _rnd(i + row * ROW, int(t * 10), 2) > .9: c = ORANGE if _rnd(i, int(t * 10), 3) > .5 else (60, 120, 255)      # sparkles on top
+    if wild and look != 4 and _rnd(i + row * ROW, int(t * 10), 2) > .9: c = ORANGE if _rnd(i, int(t * 10), 3) > .5 else (60, 120, 255)      # sparkles on top
     return c
 def _song(row, i, p, left):
     """Follows the hype song: the quiet parts glow, the loud parts run, and every hit moves the lights. left = seconds to zero."""
     h = SONG['hits']; n = bisect.bisect_right(h, p * 100) - 1; since = p - h[n] / 100.0 if n >= 0 else 9
     s = SONG['loud']; q = max(0.0, min(len(s) - 1.001, p * 10)); k = int(q); loud = ((ord(s[k]) - 48) * (1 - q + k) + (ord(s[min(k + 1, len(s) - 1)]) - 48) * (q - k)) / 63.0
     loud = max(0.0, (loud - .25) / .75); kick = math.exp(-since / .16)
-    if left is not None and -4 < left < 10: return _count(row, i, left, kick, n)
+    if -4 < DROP - p < 10: return _count(row, i, DROP - p, kick, n)            # always the beat drop, wherever the song was started
     # each hit pushes the blocks one step around the box; the louder the song, the brighter
     place = (i + (n + 1) * 3 * (1 if row == 0 else -1)) % ROW; c = ORANGE if int(place / (ROW / 6)) % 2 else BLUE
     return _dim(c, .10 + .42 * loud + .48 * loud * kick)
+DROP = 128.05          # where the beat drops in AK's hype song
 def _count(row, i, left, kick=0.0, n=0):
     """The last 10 seconds: orange climbs both sides and meets at the top at zero. Then it goes crazy."""
     if left <= 0: return _party(row, i, -left, True)
@@ -211,7 +212,18 @@ def frame(t):
     if _POWER:
         try: b = _POWER.led_cap(b)
         except Exception: pass
-    return b'JL' + bytes([b]) + bytes(v for c in cs for v in c)
+    k = b / 255.0; ma = sum(v for c in cs for v in c) / 255.0 * 20.0 * k
+    if ma > 770: k *= 770 / ma                     # the light program's own limit is 800 mA; staying under it keeps the colors exact
+    return b'JL' + b'\xff' + bytes(v for c in cs for v in _true(c, k))
+def _true(c, k):
+    """One light at brightness k, keeping its color. Dim orange used to turn red: its little bit of green got rounded away. So the light
+    settles on the nearest brightness where the mix is still right."""
+    f = [v * k for v in c]; mid = sorted(f)[1]
+    if 0 < mid < 6:
+        m = max(1, round(mid))
+        if mid < .3: return (0, 0, 0)
+        f = [v * m / mid for v in f]
+    return tuple(max(0, min(255, int(round(v)))) for v in f)
 def ready():
     """True once the light program has been set up on this Pi."""
     return os.path.exists('/etc/systemd/system/jumbo-lights.service')

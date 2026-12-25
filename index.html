@@ -959,7 +959,7 @@ function ledOnce(fx,then){if(DEMO)return;LEDFX=then||'';fetch('/led?fx='+fx+(the
 function ledOpp(ab){if(DEMO)return;LEDFX='';fetch('/led?fx=opp&then=idle&team='+(/^[A-Z]{3}$/.test(ab||'')?ab:'')).catch(()=>{});}
 // the lights follow the song: tell them where it is, and how long until the countdown hits zero (null = no countdown)
 let LSYNC=null;function ledSong(a,zeroAt){if(DEMO)return;ledSongOff(true);const tell=()=>{if(a.paused||a.ended||a.seeking||a.readyState<3)return;const z=zeroAt();fetch('/led?fx=song&pos='+a.currentTime.toFixed(3)+(z!=null?'&cd='+z.toFixed(3):'')).catch(()=>{});};
- a.addEventListener('playing',()=>setTimeout(tell,120));LSYNC=setInterval(tell,3000);}
+ a.addEventListener('playing',()=>setTimeout(tell,120));a.addEventListener('seeked',()=>setTimeout(tell,120));LSYNC=setInterval(tell,3000);}
 function ledSongOff(quiet){clearInterval(LSYNC);LSYNC=null;if(!quiet&&!DEMO){LEDFX='';fetch('/led?fx=songoff').catch(()=>{});}}
 function ledCount(sec){if(!DEMO)fetch('/led?fx=count&cd='+sec.toFixed(2)).catch(()=>{});}
 // red heartbeat: the last minute of the 3rd or of overtime, tied or a one-goal game
@@ -973,8 +973,8 @@ function sndPowerPlay(){[[392,0],[523,.16],[659,.32],[784,.48]].forEach(([f,t])=
 function sndPenaltyKill(){tone(220,196,0,.5,'sawtooth',.14);tone(196,165,.55,.8,'sawtooth',.14);}
 // end of period: the real arena horn (first seconds of the horn recording), no electronic tones
 let PEND=null;function periodEndStop(){if(!PEND)return;const a=PEND;PEND=null;try{a.pause();}catch(e){}if(!DEMO)fetch('/led?fx=endoff').catch(()=>{});}
-function sndPeriodEnd(){periodEndStop();try{const a=new Audio(BASE+'sounds/'+(PERIOD_END_OK?'period_end.mp3':'horn.mp3'));a.volume=1;a.play().catch(e=>noteProblem('period-end sound did not play: '+(e&&e.name||e)));
- if(PERIOD_END_OK){PEND=a;a.onended=()=>{if(PEND===a)periodEndStop();};ledOnce('end');return;}// AK's own clip plays all the way through
+function sndPeriodEnd(){periodEndStop();try{const a=new Audio(BASE+'sounds/'+(PERIOD_END_OK?'period_end.mp3':'horn.mp3'));a.volume=1;a.play().catch(e=>{noteProblem('period-end sound did not play: '+(e&&e.name||e));if(PEND===a)periodEndStop();});
+ if(PERIOD_END_OK){PEND=a;const over=()=>{if(PEND===a)periodEndStop();};a.onended=over;a.onerror=over;setTimeout(over,45000);ledOnce('end');return;}// AK's own clip plays all the way through
  setTimeout(()=>{let v=1;const iv=setInterval(()=>{v-=.1;if(v<=0){clearInterval(iv);a.pause();}else a.volume=v;},60);},2800);}catch(e){}}
 
 // ---- boot: the light-trace wordmark video (option C), then the Kanner Kreations card ----
@@ -1337,25 +1337,25 @@ const TPLAYS=[TP2(29,1,'00:00','20:00','faceoff',6,'1551',{winningPlayerId:84784
  TP2(146,1,'16:26','03:34','hit',6,'1551',{hittingPlayerId:8477365,hitteePlayerId:8481237,xCoord:78,yCoord:34}),
  TP2(150,1,'16:33','03:27','penalty',2,'1551',{committedByPlayerId:8481237,drawnByPlayerId:8477365,descKey:'fighting',duration:5,typeCode:'MAJ',xCoord:70,yCoord:30}),
  TP2(150.5,1,'16:33','03:27','penalty',6,'1551',{committedByPlayerId:8477365,drawnByPlayerId:8481237,descKey:'fighting',duration:5,typeCode:'MAJ',xCoord:70,yCoord:30}),
- TP2(256,2,'00:00','20:00','faceoff',6,'1441',{winningPlayerId:8478401,losingPlayerId:8476419,xCoord:0,yCoord:0}),
- TP2(264,2,'00:07','19:53','goal',6,'1441',{scoringPlayerId:8482175,assist1PlayerId:8483017,shotType:'wrist',xCoord:78,yCoord:-8}),
- TP2(265,2,'00:07','19:53','faceoff',6,'1551',{winningPlayerId:8478401,losingPlayerId:8475231,xCoord:0,yCoord:0}),
- TP2(284,2,'16:10','03:50','penalty',2,'1551',{committedByPlayerId:8478115,drawnByPlayerId:8480035,descKey:'holding',duration:2,typeCode:'MIN',xCoord:-20,yCoord:-30}),
- TP2(294,2,'16:40','03:20','shot-on-goal',6,'1541',{shootingPlayerId:8477956,goalieInNetId:8473575,shotType:'slap',xCoord:42,yCoord:-6}),
- TP2(299,2,'17:02','02:58','blocked-shot',6,'1541',{blockingPlayerId:8476917,shootingPlayerId:8479325,xCoord:62,yCoord:-12}),
- TP2(304,3,'19:01','00:59','faceoff',2,'1551',{winningPlayerId:8475231,losingPlayerId:8478401,xCoord:-69,yCoord:22}),
- TP2(320,3,'19:16','00:44','shot-on-goal',6,'0651',{shootingPlayerId:8477956,goalieInNetId:8473575,shotType:'wrist',xCoord:74,yCoord:10}),
- TP2(327,3,'19:31','00:29','blocked-shot',6,'0651',{blockingPlayerId:8485366,shootingPlayerId:8479325,xCoord:58,yCoord:8})];
+ TP2(280,2,'00:00','20:00','faceoff',6,'1441',{winningPlayerId:8478401,losingPlayerId:8476419,xCoord:0,yCoord:0}),
+ TP2(288,2,'00:07','19:53','goal',6,'1441',{scoringPlayerId:8482175,assist1PlayerId:8483017,shotType:'wrist',xCoord:78,yCoord:-8}),
+ TP2(289,2,'00:07','19:53','faceoff',6,'1551',{winningPlayerId:8478401,losingPlayerId:8475231,xCoord:0,yCoord:0}),
+ TP2(308,2,'16:10','03:50','penalty',2,'1551',{committedByPlayerId:8478115,drawnByPlayerId:8480035,descKey:'holding',duration:2,typeCode:'MIN',xCoord:-20,yCoord:-30}),
+ TP2(318,2,'16:40','03:20','shot-on-goal',6,'1541',{shootingPlayerId:8477956,goalieInNetId:8473575,shotType:'slap',xCoord:42,yCoord:-6}),
+ TP2(323,2,'17:02','02:58','blocked-shot',6,'1541',{blockingPlayerId:8476917,shootingPlayerId:8479325,xCoord:62,yCoord:-12}),
+ TP2(328,3,'19:01','00:59','faceoff',2,'1551',{winningPlayerId:8475231,losingPlayerId:8478401,xCoord:-69,yCoord:22}),
+ TP2(344,3,'19:16','00:44','shot-on-goal',6,'0651',{shootingPlayerId:8477956,goalieInNetId:8473575,shotType:'wrist',xCoord:74,yCoord:10}),
+ TP2(351,3,'19:31','00:29','blocked-shot',6,'0651',{blockingPlayerId:8485366,shootingPlayerId:8479325,xCoord:58,yCoord:8})];
 const TG=(per,t,team,pid,f,l,strg,gtd,a,h,as)=>({period:per,periodDescriptor:{number:per,periodType:'REG'},timeInPeriod:t,teamAbbrev:{default:team},playerId:pid,name:{default:f[0]+'. '+l},firstName:{default:f},lastName:{default:l},strength:strg,goalsToDate:gtd,awayScore:a,homeScore:h,assists:as.map(x=>({playerId:0,name:{default:x[0]},assistsToDate:x[1]}))});
 const TGOALS=[TG(1,'00:54','NYI',8485366,'Matthew','Schaefer','ev',12,0,1,[['O. Palat',7],['S. Holmstrom',13]]),
  TG(1,'02:32','NYI',8485366,'Matthew','Schaefer','pp',13,0,2,[['Q. Finley',2],['B. Schenn',14]]),
  TG(2,'00:07','BOS',8482175,'JJ','Peterka','ev',12,1,2,[['F. Brunet',8]])];
 // [start second, state, period, clock, intermission, goals shown]
 // 0 countdown to puck drop, 16 TV intro, 28 live, 39 Islanders goal, 88 Bruins penalty, 107 Islanders power-play goal, 150 the fight,
-// 162 end of the 1st (his song, then the goal videos, 3D replay and stats), 245 the intro before the 2nd, 256 2nd period, 264 Bruins goal,
-// 284 Islanders penalty, 304 last minute of the game (heartbeat), 320 Bruins empty net, 334 final, Islanders win
+// 162 end of the 1st (his song, then the goal videos, 3D replay and stats), 269 the intro before the 2nd, 280 2nd period, 288 Bruins goal,
+// 308 Islanders penalty, 328 last minute of the game (heartbeat), 344 Bruins empty net, 358 final, Islanders win
 const TL=[[0,'PRE',1,'20:00',0,0],[28,'LIVE',1,'20:00',0,0],[39,'LIVE',1,'19:06',0,1],[88,'LIVE',1,'18:40',0,1],[102,'LIVE',1,'17:52',0,1],[107,'LIVE',1,'17:28',0,2],[140,'LIVE',1,'03:40',0,2],[150,'LIVE',1,'03:27',0,2],
- [162,'LIVE',1,'18:00',1,2],[245,'LIVE',1,'00:10',1,2],[256,'LIVE',2,'20:00',0,2],[264,'LIVE',2,'19:53',0,3],[284,'LIVE',2,'03:50',0,3],[294,'LIVE',2,'03:20',0,3],[299,'LIVE',2,'02:58',0,3],[304,'LIVE',3,'00:59',0,3],[320,'LIVE',3,'00:44',0,3],[327,'LIVE',3,'00:29',0,3],[334,'WIN',3,'00:00',0,3],[429,'END']];
+ [162,'LIVE',1,'18:00',1,2],[269,'LIVE',1,'00:10',1,2],[280,'LIVE',2,'20:00',0,2],[288,'LIVE',2,'19:53',0,3],[308,'LIVE',2,'03:50',0,3],[318,'LIVE',2,'03:20',0,3],[323,'LIVE',2,'02:58',0,3],[328,'LIVE',3,'00:59',0,3],[344,'LIVE',3,'00:44',0,3],[351,'LIVE',3,'00:29',0,3],[358,'WIN',3,'00:00',0,3],[453,'END']];
 // the real standings and stats of Dec 24, 2026
 const TS=(ab0,nm0,seq,gp,w,l,o,pts,lw,ll,lo,sk,sn)=>({teamAbbrev:{default:ab0},teamCommonName:{default:nm0},divisionAbbrev:'M',divisionName:'Metropolitan',divisionSequence:seq,gamesPlayed:gp,wins:w,losses:l,otLosses:o,points:pts,l10Wins:lw,l10Losses:ll,l10OtLosses:lo,streakCode:sk,streakCount:sn});
 const TSTAND={standings:[TS('CAR','Hurricanes',1,36,27,6,3,57,7,3,0,'L',1),TS('NJD','Devils',2,38,27,11,0,54,7,3,0,'L',2),TS('NYI','Islanders',3,37,18,12,7,43,5,3,2,'W',3),TS('NYR','Rangers',4,38,19,16,3,41,4,3,2,'W',1),
@@ -1366,17 +1366,18 @@ const TSTATS={skaters:[TK(8485366,'Matthew','Schaefer','D',37,13,22,0),TK(847750
  goalies:[{playerId:8478009,headshot:'https://assets.nhle.com/mugs/nhl/20262027/NYI/8478009.png',firstName:{default:'Ilya'},lastName:{default:'Sorokin'},gamesStarted:25,wins:14,savePercentage:.918}]};
 const TO=(a,as,h,hs,st,per,clk)=>({awayTeam:{abbrev:a,score:as},homeTeam:{abbrev:h,score:hs},gameState:st,period:per,periodDescriptor:{number:per,periodType:'REG'},clock:{timeRemaining:clk,inIntermission:false},startTimeUTC:'2026-12-18T00:00:00Z'});
 const TOTHER=[TO('DET',2,'TOR',3,'LIVE',2,'08:41'),TO('NYR',1,'PHI',1,'LIVE',3,'15:02'),TO('VGK',4,'SEA',2,'FINAL',3,'00:00'),TO('EDM',0,'CGY',0,'FUT',1,'20:00'),TO('DAL',3,'MIN',2,'FINAL',3,'00:00'),TO('TBL',1,'FLA',2,'LIVE',1,'04:10')];
-let TEST=null,TEST_T0=0;
-function testGame(){const el=(performance.now()-TEST)/1000;let st=TL[0];for(const r of TL)if(el>=r[0])st=r;
+const TPRE=34,TSONG=[108,142],TSHIFT=TPRE-16;// the test game counts down 34 seconds: enough for the build-up (from 1:48 in the song) and the beat drop (2:08)
+let TEST=null,TEST_T0=0;const testAt=()=>Math.max(0,(performance.now()-TEST)/1000-TSHIFT);
+function testGame(){const el=testAt();let st=TL[0];for(const r of TL)if(el>=r[0])st=r;
  if(st[1]=='END')return null;const n=st[5],gl=TGOALS.slice(0,n);let h=gl.filter(g=>g.teamAbbrev.default=='NYI').length,a=n-h;let state=st[1];if(state=='WIN')state='OFF';
  const tm=(ab,id,sc,sog)=>({id,abbrev:ab,score:sc,sog,logo:'https://assets.nhle.com/logos/nhl/svg/'+ab+'_light.svg'});
- return {id:TEST_ID,gameDate:'2026-12-22',startTimeUTC:new Date(TEST_T0+16000).toISOString(),gameState:state,awayTeam:tm('BOS',6,a,5+n*4),homeTeam:tm('NYI',2,h,6+n*5),
+ return {id:TEST_ID,gameDate:'2026-12-22',startTimeUTC:new Date(TEST_T0+TPRE*1000).toISOString(),gameState:state,awayTeam:tm('BOS',6,a,5+n*4),homeTeam:tm('NYI',2,h,6+n*5),
   clock:{timeRemaining:st[3],inIntermission:!!st[4]},period:st[2],periodDescriptor:{number:st[2],periodType:'REG'},goals:gl,_win:st[1]=='WIN'};}
 const realGet=getJSON;
 getJSON=async function(p){if(!TEST||p==='gamecenter/'+TEST_ID+'/landing')return realGet(p);const g=testGame();if(!g){stopTest();return realGet(p);}
  if(p.startsWith('club-schedule'))return {games:[{id:g.id,gameDate:g.gameDate,startTimeUTC:g.startTimeUTC,gameState:(g.gameState=='OFF'&&!g._win)?'OFF':'LIVE',awayTeam:g.awayTeam,homeTeam:g.homeTeam}]};
  if(p==='standings/now')return TSTAND;if(p.startsWith('club-stats'))return TSTATS;if(p==='score/now')return {games:TOTHER};
- if(p.startsWith('score/'))return {games:[g]};if(p.includes('play-by-play')){const el=(performance.now()-TEST)/1000;return {awayTeam:{id:6,abbrev:'BOS'},homeTeam:{id:2,abbrev:'NYI'},rosterSpots:TROST,plays:TPLAYS.filter(q=>q._s<=el)};}return {};};
+ if(p.startsWith('score/'))return {games:[g]};if(p.includes('play-by-play')){const el=testAt();return {awayTeam:{id:6,abbrev:'BOS'},homeTeam:{id:2,abbrev:'NYI'},rosterSpots:TROST,plays:TPLAYS.filter(q=>q._s<=el)};}return {};};
 function clearScenes(){const all=[S.scene].concat(S.queue||[]);for(const q of all){if(q&&q.cleanup){try{q.cleanup();}catch(e){}q.cleanup=null;}}S.queue=[];S.scene=null;try{periodEndStop();hypeStop();}catch(e){}
  try{hideFrame();document.querySelectorAll('video').forEach(v=>{if(v!==VD&&v.style&&v.style.position==='fixed'){v.pause();v.remove();}});}catch(e){}
  try{if(window.stopFx)stopFx();}catch(e){}try{clearInterval(hornTimer);horn.pause();}catch(e){}try{oppSnd.pause();}catch(e){}try{if(WINSONG){WINSONG.pause();WINSONG=null;}}catch(e){}try{led('idle');}catch(e){}}
@@ -1565,7 +1566,8 @@ window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&e.data
 function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
  try{
   if(ftTick()){led('planes');requestAnimationFrame(frame);return;}if(LEDFX==='planes')led('idle');
-  if(!S.scene&&S.queue.length){S.scene=S.queue.shift();S.sceneT0=now;try{S.scene.onStart&&S.scene.onStart();}catch(e){}}
+  // the goal videos and 3D replays wait until the end-of-period song is finished; anything else may go ahead of them
+  if(!S.scene&&S.queue.length&&!(PEND&&['clip','viz'].includes(S.queue[0].name))){S.scene=S.queue.shift();S.sceneT0=now;try{S.scene.onStart&&S.scene.onStart();}catch(e){}}
   if(!S.scene||S.scene.name!=='clip')hideFrame();
   if(S.scene&&((now-S.sceneT0)>=S.scene.dur||S.scene.done)&&S.scene.cleanup){try{S.scene.cleanup();}catch(e){}S.scene.cleanup=null;}
   if(S.scene){const st=now-S.sceneT0;if(st<S.scene.dur&&!S.scene.done){S.scene.fn(st);if(TEST||(S.preview&&now*1000-S.preview<21000)){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T(TEST?'TEST  ·  REPLAY':'PREVIEW',W-90,27,'900 15px BS',WHITE,'center',2);}}else{S.scene=null;}}
@@ -1714,9 +1716,11 @@ fetch(BASE+'sounds/hype.mp3',{method:'HEAD'}).then(r=>{HYPE_OK=r.ok;if(r.ok){con
 // Dec 20 (3): before the game the WHOLE song plays: it starts with the spinning logo, keeps going through the 10-second TV intro,
 // and ends as the intro lands on the arena. So it starts (song length - 10 s) before game time: 3:05 for Time To Say Goodbye.
 function hypeLead(){return Math.max(30,HYPE_LEN-INTRO_LEN);}
-function hypeFull(left){if(!HYPE_OK)return;try{hypeStop();ac();const a=new Audio(BASE+'sounds/hype.mp3');HYPE=a;const startAt=Math.max(0,hypeLead()-left);
+function hypeFull(left){if(!HYPE_OK)return;try{hypeStop();ac();const a=new Audio(BASE+'sounds/hype.mp3');HYPE=a;const startAt=TEST&&HYPE_LEN>TSONG[1]+20?TSONG[0]+Math.max(0,TPRE-left):Math.max(0,hypeLead()-left);
  a.addEventListener('loadedmetadata',()=>{try{a.currentTime=startAt;}catch(e){}},{once:true});a.play().catch(e=>noteProblem('hype music did not play: '+(e&&e.name||e)));
- a.onended=()=>{if(HYPE===a){HYPE=null;ledSongOff();}};ledSong(a,()=>HYPE_LEN-a.currentTime);}catch(e){}}
+ a.onended=()=>{clearInterval(a._iv);if(HYPE===a){HYPE=null;ledSongOff();}};ledSong(a,()=>HYPE_DROP-a.currentTime);// the lights build up to the beat drop, not to the end of the song
+ // the test game has no 3 minutes to wait: it plays the build-up, the drop and 14 loud seconds, then skips to the end of the song for the TV intro
+ if(TEST&&startAt===TSONG[0]+Math.max(0,TPRE-left)){let hop=false;a._iv=setInterval(()=>{const c=a.currentTime;if(!hop&&c>TSONG[1]-.4&&c<TSONG[1]+3){a.volume=Math.max(0,Math.min(1,(TSONG[1]-c)/.4));if(c>=TSONG[1]){hop=true;a.currentTime=hypeLead();}}else if(hop&&a.volume<1)a.volume=Math.min(1,a.volume+.2);},40);}}catch(e){}}
 function hypePlay(toDrop,tail=12){periodEndStop();if(!HYPE_OK){ledCount(toDrop);return;}try{hypeStop();ac();const a=new Audio(BASE+'sounds/hype.mp3');HYPE=a;const startAt=Math.max(0,HYPE_DROP-toDrop);
  a.addEventListener('loadedmetadata',()=>{try{a.currentTime=startAt;}catch(e){}},{once:true});a.play().catch(e=>noteProblem('hype music did not play: '+(e&&e.name||e)));
  ledSong(a,()=>HYPE_DROP-a.currentTime);const t0=performance.now();a._iv=setInterval(()=>{const el=(performance.now()-t0)/1000,end=toDrop+tail;if(el>end){a.volume=Math.max(0,a.volume-.06);if(a.volume<=.01)hypeStop();}},100);}catch(e){}}
