@@ -1514,7 +1514,7 @@ const STATS_ITEMS=()=>[['Next game',()=>showCard('m-next',12,nextCard)],['Last g
 const MORE_ITEMS=()=>[[TEST?'Stop test game':'Test game',()=>{TEST?stopTest():startTest();}],['★ Credits',()=>showCredits()],
  ['Reset control code',()=>{fetch('/auth/reset',{method:'POST'}).then(()=>showCard('m-reset',7,t=>waitCard(t,'CONTROL CODE RESET','MAKE A NEW ONE ON YOUR PHONE OR COMPUTER'))).catch(()=>{});}]];
 const MENU_ITEMS=()=>[A_SCORES,A_STAND,['Game stats ▸',STATS_ITEMS],
- ...(['next','final'].includes(S.mode)&&!TEST?[['✈ Planes',()=>{FT_OFF=0;}]]:[]),
+ ...(['next','final'].includes(S.mode)&&!TEST?[['✈ Planes',()=>{FT_OFF=0;}],['Kosel',()=>koOpen()]]:[]),
  [NIGHT?'☀ Night mode off':'☾ Night mode',()=>setNight(!NIGHT)],['More ▸',MORE_ITEMS]];
 function showCard(name,dur,fn,before){try{before&&before();}catch(e){}clearScenes();FT_OFF=Date.now()+Math.max(dur*1000+3000,60000);play(name,dur,fn);}
 function closeMenu(){if(MENU){MENU.remove();MENU=null;}}
@@ -1560,11 +1560,66 @@ function ftWanted(){if(DEMO||TEST||S.scene||S.queue.length||(S.preview&&performa
 function ftTick(){const on=ftWanted();
  if(on&&!FT){FT=document.createElement('iframe');FT.src='tracker/index.html?v='+encodeURIComponent(MYVER||Date.now());FT.allow='autoplay';FT.setAttribute('frameborder','0');FT.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:5;background:#000';document.body.appendChild(FT);}
  if(FT)FT.style.display=on?'block':'none';return on;}
-window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}});
+window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}if(FT&&e.source===FT.contentWindow&&e.data==='ft:kosel')koOpen();});
+// ---- the Kosel, live: opens only when it's tapped, then stays on by itself (all of Shabbos). An Islanders game takes the screen
+// 1 hour before it starts, and the Kosel comes back 20 minutes after it ends, for up to 30 hours after the tap ----
+let KO=null,KO_AT=0,KOC={cams:[],other:[],why:''},KO_CAM=0,KO_CHECK=false,KO_PICK=false,KO_SND=false,koBar=null,koBarT=0,koLast=0,koNext=0,koList=0;const KO_MAX=30*3600e3;
+try{KO_AT=+localStorage.getItem('jt.kosel')||0;KO_CAM=+localStorage.getItem('jt.koselcam')||0;}catch(e){}
+function koSave(){try{localStorage.setItem('jt.kosel',KO_AT);localStorage.setItem('jt.koselcam',KO_CAM);}catch(e){}}
+function koOpen(){closeMenu();KO_AT=Date.now();KO_CHECK=false;KO_PICK=true;KO_SND=false;koSave();koTick();}
+function koClose(){KO_AT=0;koSave();koGone();FT_OFF=0;}
+function koGone(){if(KO){KO.remove();KO=null;koBar=null;}}
+function koWanted(){if(!KO_AT||DEMO||TEST)return false;if(Date.now()-KO_AT>KO_MAX){KO_AT=0;koSave();return false;}
+ const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE)return false;
+ if(S.mode==='next')return true;return S.mode==='final'&&!!S.finalAt&&(Date.now()-S.finalAt>FT_AFTER||KO_AT>S.finalAt);}
+function koTick(){const on=koWanted();if(!on){if(KO)koGone();return false;}
+ if(FT){FT.remove();FT=null;}// the plane screen is switched off meanwhile: no alerts or sounds over the Kosel
+ if(!KO){KO=document.createElement('div');KO.style.cssText='position:fixed;inset:0;z-index:12;background:#04101f;overflow:hidden;color:#fff;font-family:BS,sans-serif';document.body.appendChild(KO);koDraw();koLoad();}
+ const n=performance.now();if(n-koList>5*60e3)koLoad();
+ if(n>koNext){koNext=n+5000;KO.querySelectorAll('iframe').forEach(f=>{try{f.contentWindow.postMessage('{"event":"listening","id":1}','*');}catch(e){}});
+  if(KOC.cams.length&&!KO_PICK&&n-koLast>90e3){koLast=n;koDraw();}}// the video stopped for 90 seconds: load it again
+ return true;}
+async function koLoad(){koList=performance.now();try{const j=await (await fetch('/kosel',{cache:'no-store'})).json();const was=JSON.stringify([KOC.cams.map(c=>c.id),KOC.other.map(c=>c.id)]),cur=(KOC.cams[KO_CAM]||{}).id;KOC=j;
+  const same=j.cams.findIndex(c=>c.id===cur);if(cur&&same>=0)KO_CAM=same;if(KO_CAM>=j.cams.length)KO_CAM=0;
+  const now=JSON.stringify([j.cams.map(c=>c.id),j.other.map(c=>c.id)]);if(!cur||same<0||((KO_CHECK||KO_PICK)&&was!==now))koDraw();}catch(e){KOC.why='The helper program did not answer.';if(!KOC.cams.length)koDraw();koList-=4.5*60e3;}}
+function koFrame(id,css){const f=document.createElement('iframe');f.src='https://www.youtube.com/embed/'+encodeURIComponent(id)+'?autoplay=1&mute=1&controls=0&playsinline=1&rel=0&iv_load_policy=3&enablejsapi=1&origin='+encodeURIComponent(location.origin);
+ f.allow='autoplay; encrypted-media';f.referrerPolicy='strict-origin-when-cross-origin';f.setAttribute('frameborder','0');f.style.cssText='position:absolute;border:0;background:#04101f;'+css;return f;}
+function koDraw(){if(!KO)return;KO.replaceChildren();koBar=null;koLast=performance.now();
+ const msg=t=>{const d=document.createElement('div');d.textContent=t;d.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 80px;font:800 30px BS,sans-serif;letter-spacing:1px';KO.appendChild(d);};
+ const c=KOC.cams[KO_CAM];
+ if(c&&KO_PICK){koPick();return;}
+ if(!c)msg(KOC.why||'Connecting to the Kosel…');
+ else if(KO_CHECK){const o=KOC.other[0];const lab=(t,x)=>{const d=document.createElement('div');d.textContent=t;d.style.cssText='position:absolute;top:70px;left:'+x+';width:50%;text-align:center;font:800 24px BS,sans-serif';KO.appendChild(d);};
+  lab('THE KOSEL\'S OWN CAMERA','0');lab('A DIFFERENT GROUP\'S CAMERA','50%');KO.appendChild(koFrame(c.id,'left:.5%;width:49%;top:120px;height:27.6vw'));
+  if(o)KO.appendChild(koFrame(o.id,'left:50.5%;width:49%;top:120px;height:27.6vw'));else{const d=document.createElement('div');d.textContent='Not live right now';d.style.cssText='position:absolute;left:50%;width:50%;top:240px;text-align:center;font:700 24px BS,sans-serif;opacity:.7';KO.appendChild(d);}
+  const q=document.createElement('div');q.textContent='Same people at the same moment on both sides = really live';q.style.cssText='position:absolute;left:0;right:0;top:calc(140px + 27.6vw);text-align:center;font:800 26px BS,sans-serif;color:#f7a35c';KO.appendChild(q);}
+ else KO.appendChild(koFrame(c.id,'left:50%;top:50%;width:max(100vw,177.78vh);height:max(100vh,56.25vw);transform:translate(-50%,-50%)'));
+ const tap=document.createElement('div');tap.style.cssText='position:absolute;inset:0;z-index:2';tap.onpointerdown=e=>{e.stopPropagation();koBar?koHide():koShow();};KO.appendChild(tap);if(!c||KO_CHECK)koShow();}
+// the choice of angles: a big picture of each camera, one tap to open it
+function koPick(){const h=document.createElement('div');h.textContent='CHOOSE A VIEW OF THE KOSEL';h.style.cssText='position:absolute;left:0;right:0;top:46px;text-align:center;font:900 34px BS,sans-serif;letter-spacing:3px';KO.appendChild(h);
+ const row=document.createElement('div');row.style.cssText='position:absolute;left:24px;right:24px;top:130px;display:flex;gap:20px;justify-content:center';KO.appendChild(row);
+ KOC.cams.slice(0,4).forEach((c,i)=>{const b=document.createElement('button');b.style.cssText='flex:1;max-width:440px;min-width:0;padding:0;border:4px solid '+(i===KO_CAM?'#f47a2a':'#2b5c94')+';border-radius:14px;overflow:hidden;background:#0a2a52;color:#fff;font:800 26px BS,sans-serif';
+  const p=document.createElement('div');p.style.cssText='height:220px;background:#123a6b center/cover no-repeat url("https://i.ytimg.com/vi/'+encodeURIComponent(c.id)+'/mqdefault_live.jpg?'+Math.floor(Date.now()/6e4)+'")';b.appendChild(p);
+  const t=document.createElement('div');t.textContent=c.name;t.style.cssText='padding:20px 6px';b.appendChild(t);b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();KO_CAM=i;KO_PICK=false;koSave();koDraw();};row.appendChild(b);});
+ const bt=document.createElement('div');bt.style.cssText='position:absolute;left:0;right:0;bottom:34px;display:flex;gap:14px;justify-content:center';KO.appendChild(bt);
+ const B=(t,fn,bg)=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='font:800 21px BS,sans-serif;color:#fff;border:0;border-radius:8px;padding:15px 24px;background:'+bg;b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();fn();};bt.appendChild(b);};
+ B('Check if it\'s live',()=>{KO_PICK=false;KO_CHECK=true;koDraw();},'#123a6b');B('✕ Close',koClose,'#c62828');}
+function koHide(){clearTimeout(koBarT);if(koBar){koBar.remove();koBar=null;}}
+function koShow(){koHide();koBar=document.createElement('div');koBar.style.cssText='position:absolute;left:0;right:0;bottom:0;z-index:3;background:rgba(0,8,22,.92);padding:12px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center';koBar.onpointerdown=e=>e.stopPropagation();
+ const B=(t,fn,bg)=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='font:800 21px BS,sans-serif;color:#fff;border:0;border-radius:8px;padding:14px 18px;background:'+(bg||'#0a5aa8');b.onclick=e=>{e.stopPropagation();fn();};koBar.appendChild(b);};
+ if(!KO_CHECK)KOC.cams.slice(0,4).forEach((c,i)=>B(c.name,()=>{KO_CAM=i;koSave();koDraw();if(!KO_CHECK)koShow();},i===KO_CAM?'#f47a2a':''));
+ if(KOC.cams.length&&!KO_CHECK)B(KO_SND?'Sound off':'Sound on',()=>{KO_SND=!KO_SND;const f=KO.querySelector('iframe');['playVideo',KO_SND?'unMute':'mute'].forEach(x=>{try{f.contentWindow.postMessage(JSON.stringify({event:'command',func:x,args:[]}),'*');}catch(e){}});koShow();},'#123a6b');
+ if(KO_CHECK)B('Back to the views',()=>{KO_CHECK=false;KO_PICK=true;koDraw();},'#123a6b');
+ B('✕ Close',koClose,'#c62828');KO.appendChild(koBar);if(KOC.cams.length&&!KO_CHECK)koBarT=setTimeout(koHide,8000);}
+window.addEventListener('message',e=>{if(!KO||e.origin!=='https://www.youtube.com'||typeof e.data!=='string')return;const f=KO.querySelector('iframe');if(!f||e.source!==f.contentWindow)return;
+ try{const j=JSON.parse(e.data),i=j.info;if(j.event==='onError'){noteProblem('the Kosel video said error '+i);return;}const st=i&&typeof i==='object'?i.playerState:undefined;
+  if(st===1||(i&&i.currentTime!=null&&i.currentTime!==KO._ct)){koLast=performance.now();if(i.currentTime!=null)KO._ct=i.currentTime;}
+  if(st===2)f.contentWindow.postMessage('{"event":"command","func":"playVideo","args":[]}','*');}catch(x){}});
 
 
 function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
  try{
+  if(koTick()){led('planes');requestAnimationFrame(frame);return;}
   if(ftTick()){led('planes');requestAnimationFrame(frame);return;}if(LEDFX==='planes')led('idle');
   // the goal videos and 3D replays wait until the end-of-period song is finished; anything else may go ahead of them
   if(!S.scene&&S.queue.length&&!(PEND&&['clip','viz'].includes(S.queue[0].name))){S.scene=S.queue.shift();S.sceneT0=now;try{S.scene.onStart&&S.scene.onStart();}catch(e){}}

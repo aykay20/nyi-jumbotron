@@ -476,6 +476,50 @@ input[type=file]{font-size:18px;margin:16px 0}button{font-size:22px;padding:12px
 <div class="box"><b>1.</b> Click <b>Choose File</b> and pick the <b>jumbotron.zip</b> file you downloaded.<br><b>2.</b> Click <b>Update</b>.<br>
 <form method="POST" action="/update" enctype="multipart/form-data"><input type="file" name="zip" accept=".zip"><br><button type="submit">Update</button></form></div></body></html>'''
 
+# ---------- the Kosel: which live videos are running right now ----------
+KOSEL_YT = 'https://www.youtube.com/@the.western.wall.thekotel/streams'      # the Western Wall's own channel
+KOSEL_YT2 = 'https://www.youtube.com/@Mt.ofOlivesPrayerBridge/streams'       # a separate group with its own cameras there: used only to check that the first one is really live
+KOSEL_SITE = 'https://thekotel.org/en/western-wall/western-wall-cameras/'
+KOSEL_LAST = {}
+def yt_live(page):
+    """The videos that are live right now on a YouTube channel page: [(id, title)]. Reads both of YouTube's page layouts."""
+    out = []
+    for seg in re.split(r'"(?:videoRenderer|gridVideoRenderer|lockupViewModel)":\{', page)[1:]:
+        m = re.search(r'"(?:videoId|contentId)":"([\w-]{11})"', seg)
+        if not m or not re.search(r'"style":"LIVE"|BADGE_STYLE_TYPE_LIVE_NOW|THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE', seg): continue
+        t = re.search(r'"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"', seg) or re.search(r'"title":\{"content":"((?:[^"\\]|\\.)*)"', seg)
+        try: title = json.loads('"' + t.group(1) + '"') if t else ''
+        except Exception: title = ''
+        if m.group(1) not in [i for i, _ in out]: out.append((m.group(1), title))
+    return out
+def kosel_name(title):
+    t = title.lower()
+    if 'wilson' in t or 'וילסון' in t: return "Wilson's Arch"
+    if 'main plaza' in t or 'רחבת הכותל' in t: return 'Main plaza'
+    if 'prayer plaza' in t or 'רחבת התפילה' in t or 'prayer area' in t: return 'Prayer plaza'
+    return ''
+def kosel():
+    h = {'User-Agent': 'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36', 'Accept-Language': 'en-US,en;q=0.9', 'Cookie': 'SOCS=CAI'}
+    def page(u):
+        with LOCK: hit = CACHE.get('kosel ' + u)
+        if hit and time.time() - hit[0] < 240: return hit[1]
+        b = _get(u, h, 14)[0].decode('utf-8', 'replace')
+        with LOCK: CACHE['kosel ' + u] = (time.time(), b, 'text/html')
+        return b
+    res = {'cams': [], 'other': [], 'why': '', 'at': int(time.time())}
+    for key, url in (('cams', KOSEL_YT), ('other', KOSEL_YT2)):
+        try:
+            for n, (i, t) in enumerate(yt_live(page(url))): res[key].append({'id': i, 'title': t[:90], 'name': kosel_name(t) or 'Camera %d' % (n + 1)})
+            if not res[key]: res['why'] += ('Their channel' if key == 'cams' else 'The other group') + ' has nothing live right now. '
+        except Exception as e: res['why'] += ('Their channel' if key == 'cams' else 'The other group') + ' could not be read: ' + net_reason(e) + '. '; problem('Kosel: ' + net_reason(e))
+    if not res['cams']:
+        try:
+            for i in dict.fromkeys(re.findall(r'(?:youtube(?:-nocookie)?\.com/(?:embed|live)/|youtu\.be/|[?&]v=)([\w-]{11})', page(KOSEL_SITE))): res['cams'].append({'id': i, 'title': '', 'name': 'Camera %d' % (len(res['cams']) + 1)})
+        except Exception as e: res['why'] += 'Their website could not be read: ' + net_reason(e) + '. '
+    if res['cams']: KOSEL_LAST['cams'] = res['cams']
+    elif KOSEL_LAST.get('cams'): res['cams'] = KOSEL_LAST['cams']; res['old'] = True
+    return res
+
 # ---------- AK's own sounds: a second copy outside the program folder, put back if one ever goes missing ----------
 SOUND_SLOTS = ('hype', 'period_end', 'penalty', 'penalty_opp', 'fight')
 SOUND_COPY = os.path.expanduser('~/.jumbotron-sounds')
@@ -1174,6 +1218,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                 except Exception as e:
                     why = net_reason(e); problem('NHL ' + rest.split('/')[0] + ': ' + why)
                     return self.send_bytes(why, 'text/plain', 502)
+            if p.path == '/kosel': return self.send_bytes(json.dumps(kosel()), 'application/json')
             if p.path == '/beat': NETSTATE['beat'] = time.time(); return self.send_bytes('ok', 'text/plain')
             if p.path == '/ping':
                 b = NETSTATE.get('beat')

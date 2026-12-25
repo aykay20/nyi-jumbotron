@@ -982,7 +982,7 @@ function setBody(){
    +row('Table look',`<button data-st="broadcast" aria-pressed="${S.style==='broadcast'}">TV broadcast ★</button><button data-st="clean" aria-pressed="${S.style==='clean'}">Clean</button><button data-st="board" aria-pressed="${S.style==='board'}">Flip board</button><button data-st="radar" aria-pressed="${S.style==='radar'}">Green radar</button>`)
    +row('Map look',`<button data-sk="broadcast" aria-pressed="${S.skin==='broadcast'}">TV broadcast ★</button><button data-sk="radar" aria-pressed="${S.skin==='radar'}">Radar</button>`)
    +row('Next plane every',ch('dur',5000,'5 sec')+ch('dur',7000,'7 sec')+ch('dur',10000,'10 sec')+ch('dur',15000,'15 sec'))
-   +(KIOSK?row('Hockey',`<button data-act="hockey">🏒 Show the hockey screen</button>`,'The tracker comes back by itself after 10 minutes, or tap the hockey screen once. During a game the hockey screen always wins.'):'');
+   +(KIOSK?row('Hockey',`<button data-act="hockey">🏒 Show the hockey screen</button> <button data-act="kosel">Show the Kosel</button>`,'The tracker comes back by itself after 10 minutes, or tap the hockey screen once. During a game the hockey screen always wins.'):'');
   case 'display':return row('Units',ch('units','everyday','Everyday (ft, mph, mi)')+ch('units','pilot','Pilot (ft, knots, nm)')+ch('units','metric','Metric (m, km/h, km)'))
    +row('Airport codes',ch('icao',false,'3-letter (JFK)')+ch('icao',true,'4-letter ICAO (KJFK)'),'ICAO codes are what pilots and controllers use.')
    +row('Clock',ch('clock24',false,'12-hour')+ch('clock24',true,'24-hour'))
@@ -1091,6 +1091,7 @@ function wire(){
     else if(a==='ksave'){keySave($('kVal').value.trim());return}
     else if(a==='kdel'){keySave('');return}
     else if(a==='hockey'){showSet=false;parent.postMessage('ft:hockey','*')}
+    else if(a==='kosel'){showSet=false;render();parent.postMessage('ft:kosel','*');return}
     else if(a==='credits'){showSet=false;render();if(KIOSK)parent.postMessage('ft:credits','*');else location.href='credits.html';return}
     else if(a==='ttest'){showSet=false;render();touchTest();return}
     else if(a==='night'){NIGHT=!NIGHT;save('ft.night',NIGHT);if(KIOSK)parent.postMessage(NIGHT?'ft:night:on':'ft:night:off','*');dimNow()}
