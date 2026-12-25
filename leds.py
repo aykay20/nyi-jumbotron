@@ -25,8 +25,8 @@ def _save():
     except Exception: pass
 STATE = {'fx': 'idle', 'since': time.time(), 'color': RED}
 LASTS = {'horn': 90, 'opp': 5.5, 'win': 240, 'alert': 8, 'pen': 5, 'fight': 7, 'end': 24, 'runway': 20, 'orbit': 60, 'song': 200, 'count': 12,
-         't_colors': 16, 't_ends': 300, 't_rows': 60, 't_chase': 30, 't_orange': 20, 't_blue': 20, 't_both': 30}
-KEEP = ('idle', 'planes', 'pp', 'pk', 'en', 'last', 'off')  # what the screen wants when nothing special is happening
+         'skyday': 24, 't_colors': 16, 't_ends': 300, 't_rows': 60, 't_chase': 30, 't_orange': 20, 't_blue': 20, 't_both': 30}
+KEEP = ('idle', 'planes', 'sky', 'pp', 'pk', 'en', 'last', 'off')  # what the screen wants when nothing special is happening
 SOLID = ('alert', 'pen', 'fight', 'end', 'runway', 'orbit', 'song', 'count')   # these play to their own end; a KEEP pattern waits behind them
 RESUME = {'fx': 'idle'}
 try: SONG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'song_hits.json')))   # the hits and the loudness of AK's hype song
@@ -71,7 +71,7 @@ def set_fx(fx, color=None, then=None, pos=None, cd=None, team=None):
 def demo(fx):
     """Shows one effect for the control page, then goes back to whatever was on."""
     now = time.time(); STATE['zero'] = now + 10
-    STATE['since'] = now; STATE['demo'] = True; STATE['for'] = {'pen': 5, 'opp': 5.5, 'fight': 7, 'count': 12}.get(fx, 14); STATE['color'] = RED; STATE['team'] = 'BOS'; STATE['fx'] = fx
+    STATE['since'] = now; STATE['demo'] = True; STATE['for'] = {'pen': 5, 'opp': 5.5, 'fight': 7, 'count': 12, 'skyday': 24}.get(fx, 14); STATE['color'] = RED; STATE['team'] = 'BOS'; STATE['fx'] = fx
 # each team's two colors, mixed for the strip (black can't be lit, so those teams get their second color or white)
 TEAM = {'ANA': ((255, 50, 0), (220, 130, 30)), 'BOS': ((255, 125, 0), (50, 15, 0)), 'BUF': ((0, 25, 220), (255, 125, 0)), 'CAR': ((255, 0, 0), (170, 170, 170)),
         'CBJ': ((0, 20, 180), (255, 0, 0)), 'CGY': ((255, 0, 0), (255, 125, 0)), 'CHI': ((255, 0, 0), (170, 170, 170)), 'COL': ((170, 0, 25), (0, 45, 190)),
@@ -105,6 +105,26 @@ try:
     import power_watch as _POWER   # once the supply has dipped, the lights run dimmer to stay inside the 3 A budget
 except Exception:
     _POWER = None
+# the sky over the Kosel right now: worked out from the sun's height there, so it is right every minute of the year and needs no internet
+def sun_height(t, lat=31.7767, lon=35.2345):
+    """How high the sun is in Jerusalem, in degrees (below 0 = it has set)."""
+    d = t / 86400.0 - 10957.5; g = math.radians((357.529 + .98560028 * d) % 360); q = (280.459 + .98564736 * d) % 360
+    l = math.radians(q + 1.915 * math.sin(g) + .020 * math.sin(2 * g)); e = math.radians(23.439 - 3.6e-7 * d)
+    ra = math.atan2(math.cos(e) * math.sin(l), math.cos(l)); dec = math.asin(math.sin(e) * math.sin(l))
+    h = math.radians((280.46061837 + 360.98564736629 * d + lon) % 360) - ra; la = math.radians(lat)
+    return math.degrees(math.asin(math.sin(la) * math.sin(dec) + math.cos(la) * math.cos(dec) * math.cos(h)))
+#      sun height: (near the horizon = bottom of the box, high in the sky = top of the box)
+SKY = [(-16, (0, 13, 46), (0, 8, 36)), (-9, (34, 12, 48), (0, 14, 58)), (-4, (150, 38, 14), (26, 16, 66)), (0, (205, 58, 4), (110, 34, 40)),
+       (5, (175, 82, 16), (105, 74, 48)), (14, (112, 92, 52), (54, 86, 108)), (35, (92, 98, 88), (34, 84, 140))]
+def sky(h, i):
+    """The color of place i when the sun is h degrees high."""
+    up = min(i, ROW - 1 - i) / 16.0
+    if h <= SKY[0][0]: a = b = SKY[0]; f = 0
+    elif h >= SKY[-1][0]: a = b = SKY[-1]; f = 0
+    else:
+        k = max(n for n in range(len(SKY) - 1) if SKY[n][0] <= h); a, b = SKY[k], SKY[k + 1]; f = (h - a[0]) / (b[0] - a[0])
+    lo = [x + (y - x) * f for x, y in zip(a[1], b[1])]; hi = [x + (y - x) * f for x, y in zip(a[2], b[2])]
+    return tuple(x + (y - x) * up for x, y in zip(lo, hi))
 def places(n):
     """For each light on the strip: (row, place in the row), or None for the ones hidden inside the hole."""
     hidden = n - 2 * ROW
@@ -174,6 +194,8 @@ def colors(fx, age, t, n, alert=RED, song=None, left=None, team=None):
         elif fx == 'idle': c = _dim(BLUE if (i * 6 // ROW) % 2 else ORANGE, GLOWS.get(CFG['glow'], .45))   # steady: no breathing
         elif fx == 'horn': c = _party(row, i, age, False)
         elif fx == 'win': c = _party(row, i, age, True)
+        elif fx == 'sky': c = sky(sun_height(time.time()), i)
+        elif fx == 'skyday': c = sky(sun_height(1798182000 + age * 3600), i)            # a whole day in 24 seconds, from the light page
         elif fx == 'planes': c = PLANES.get(CFG['planes'], PLANES[1])
         elif fx == 'opp':                                                        # their goal: their two colors trade places, then fade to dark
             two = TEAM.get(team) or (RED, (90, 0, 0)); c = _dim(two[(i * 6 // ROW + int(min(age, 2.9) / .5)) % 2], 1 if age < 3 else max(0.0, 1 - (age - 3) / 2.2))

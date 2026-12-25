@@ -1543,7 +1543,8 @@ function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLA
 // --- commands from the phone/computer page (check now) ---
 async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;const c=j.cmd;
   if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='stop'){closeCredits();if(TEST)stopTest();else clearScenes();}
-  else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();
+  else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();else if(c==='planes'){koClose();}
+  else if(c==='kosel'){koOpen();KO_CAM=KO_CAMS.findIndex(k=>k[1]==='earthcam');KO_PICK=false;koSave();koDraw();}
   else if(/^snd_(horn|opp|period|song|hype|penalty|penalty_opp|fight)$/.test(c||''))soundTest(c.slice(4));
   else if(c==='reload')safeReload();
   else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);
@@ -1568,7 +1569,7 @@ const KO_CAMS=[['The Wall','djkmgg','#8a7350'],['Prayer plaza','djkmfd','#6f6a58
 let koId='',koAlive=0,koAsk=0,koPing=0,KO=null,KO_AT=0,KO_CAM=0,KO_PICK=false,koBar=null,koBarT=0;
 try{KO_AT=+localStorage.getItem('jt.kosel')||0;KO_CAM=+localStorage.getItem('jt.koselcam')||0;}catch(e){}if(!KO_CAMS[KO_CAM])KO_CAM=0;
 function koSave(){try{localStorage.setItem('jt.kosel',KO_AT);localStorage.setItem('jt.koselcam',KO_CAM);}catch(e){}}
-function koOpen(){closeMenu();KO_AT=Date.now();KO_PICK=true;koSave();koGone();koTick();}
+function koOpen(){closeMenu();KO_AT=Date.now();KO_PICK=true;koSnd=false;koSave();koGone();koTick();}
 function koClose(){KO_AT=0;KO_PICK=false;koSave();koGone();FT_OFF=0;}
 function koGone(){clearTimeout(koBarT);if(KO){KO.remove();KO=null;koBar=null;}}
 function koWanted(){if(!KO_AT||DEMO||TEST)return false;if(Date.now()-KO_AT>KO_MAX){KO_AT=0;koSave();return false;}
@@ -1585,8 +1586,10 @@ function koEarth(){const n=performance.now();if(n>koAsk){koAsk=n+(koId?5*60e3:45
  if(koId&&n-koAlive>90e3)koPlay();}// stopped for 90 seconds: load it again
 function koMsg(t){const m=KO&&KO.querySelector('.kov');if(m){m.replaceChildren();m.textContent=t;}}
 function koPlay(){const m=KO&&KO.querySelector('.kov');if(!m)return;koAlive=performance.now();m.replaceChildren();const f=document.createElement('iframe');
- f.src='https://www.youtube.com/embed/'+encodeURIComponent(koId)+'?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&origin='+encodeURIComponent(location.origin);f.allow='autoplay; encrypted-media; fullscreen';f.referrerPolicy='strict-origin-when-cross-origin';
- f.setAttribute('frameborder','0');f.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0';m.appendChild(f);}
+ f.src='https://www.youtube.com/embed/'+encodeURIComponent(koId)+'?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&iv_load_policy=3&playsinline=1&rel=0&enablejsapi=1&origin='+encodeURIComponent(location.origin);f.allow='autoplay; encrypted-media; fullscreen';f.referrerPolicy='strict-origin-when-cross-origin';
+ f.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');// it can play, but it can never open another page, tab or video
+ f.setAttribute('frameborder','0');f.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none';m.appendChild(f);if(koSnd)f.onload=()=>setTimeout(koSound,2500);}
+let koSnd=false;function koSound(){const f=KO&&KO.querySelector('iframe');if(f)try{f.contentWindow.postMessage(JSON.stringify({event:'command',func:koSnd?'unMute':'mute',args:[]}),'*');}catch(e){}}
 window.addEventListener('message',e=>{if(!KO||e.origin!=='https://www.youtube.com'||typeof e.data!=='string')return;const f=KO.querySelector('iframe');if(!f||e.source!==f.contentWindow)return;
  try{const j=JSON.parse(e.data),i=j.info;if(j.event==='onError'){noteProblem('the EarthCam video said error '+i);koId='';koAsk=performance.now()+60e3;koMsg(i===101||i===150||i===153?'EarthCam doesn\'t allow this video on other screens':'EarthCam\'s video has a problem (error '+i+')');return;}
   if(i&&typeof i==='object'&&(i.playerState===1||(i.currentTime!=null&&i.currentTime!==KO._ct))){koAlive=performance.now();KO._ct=i.currentTime;}}catch(x){}});
@@ -1597,17 +1600,24 @@ function koDraw(){if(!KO)return;clearTimeout(koBarT);KO.replaceChildren();koBar=
   KO_CAMS.forEach(([n,,c],i)=>{const b=koBtn(row,n,()=>{KO_CAM=i;KO_PICK=false;koSave();koDraw();},'linear-gradient(160deg,'+c+',#1b2230)');b.style.flex='1';b.style.fontSize='30px';b.style.borderRadius='16px';});
   const f=document.createElement('div');f.style.cssText='position:absolute;left:0;right:0;bottom:44px;text-align:center';KO.appendChild(f);koBtn(f,'✕ Close',koClose,'#c62828');return;}
  if(KO_CAMS[KO_CAM][1]==='earthcam'){koId='';koAsk=0;koAlive=performance.now();const d=document.createElement('div');d.className='kov';d.textContent='Checking EarthCam…';d.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 90px;font:800 30px BS,sans-serif';KO.appendChild(d);}
- else{const v=document.createElement('iframe');v.src='https://wm.cast-tv.com/player;clid=23595;movId='+KO_CAMS[KO_CAM][1];v.allow='autoplay; fullscreen; encrypted-media';v.allowFullscreen=true;v.setAttribute('frameborder','0');
+ else{const v=document.createElement('iframe');v.src='https://wm.cast-tv.com/player;clid=23595;movId='+KO_CAMS[KO_CAM][1];v.allow='autoplay; fullscreen; encrypted-media';v.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');v.setAttribute('frameborder','0');
  v.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0;background:#000';KO.appendChild(v);}
- // the video keeps its own play and sound buttons, so taps go to it; this small button brings up the choice of views
- const m=koBtn(KO,'Views',koShow,'rgba(4,16,31,.62)');m.style.cssText+=';position:absolute;right:12px;top:12px;z-index:2;padding:12px 18px;font-size:18px;opacity:.75';}
-function koShow(){clearTimeout(koBarT);if(koBar){koBar.remove();koBar=null;return;}koBar=document.createElement('div');koBar.style.cssText='position:absolute;left:0;right:0;top:0;z-index:3;background:rgba(0,8,22,.92);padding:14px;display:flex;gap:12px;justify-content:center';
- KO_CAMS.forEach(([n],i)=>koBtn(koBar,n,()=>{KO_CAM=i;koSave();koDraw();},i===KO_CAM?'#f47a2a':'#0a5aa8'));koBtn(koBar,'✕ Close',koClose,'#c62828');KO.appendChild(koBar);koBarT=setTimeout(()=>{if(koBar){koBar.remove();koBar=null;}},8000);}
+ // EarthCam: nothing in the video can be touched, so a tap anywhere brings up the buttons. The Kosel's own player needs its play button, so there the corner button does it
+ if(KO_CAMS[KO_CAM][1]==='earthcam'){const t=document.createElement('div');t.style.cssText='position:absolute;inset:0;z-index:2';t.onclick=e=>{e.stopPropagation();koShow();};KO.appendChild(t);}
+ const m=koBtn(KO,'☰ MENU',koShow,'#f47a2a');m.className='kom';m.style.cssText+=';position:absolute;right:14px;top:14px;z-index:3;padding:16px 22px;font-size:22px;box-shadow:0 3px 14px rgba(0,0,0,.6)';
+ if(KO_CAMS[KO_CAM][1]==='earthcam')m.style.display='none';koShow();}
+function koHide(){clearTimeout(koBarT);if(koBar){koBar.remove();koBar=null;}}
+function koShow(){if(koBar){koHide();return;}koBar=document.createElement('div');koBar.style.cssText='position:absolute;left:0;right:0;bottom:0;z-index:4;background:rgba(0,8,22,.94);border-top:5px solid #f47a2a;padding:12px 10px 14px';
+ const row=t=>{const r=document.createElement('div');r.style.cssText='display:flex;gap:10px;justify-content:center;align-items:center;margin-top:8px';const l=document.createElement('div');l.textContent=t;l.style.cssText='font:800 16px BS,sans-serif;letter-spacing:2px;color:#f7a35c;width:92px;text-align:right;margin-right:4px';r.appendChild(l);koBar.appendChild(r);return r;};
+ const a=row('VIEW');KO_CAMS.forEach(([n],i)=>koBtn(a,n,()=>{KO_CAM=i;koSnd=false;koSave();koDraw();},i===KO_CAM?'#f47a2a':'#0a5aa8'));
+ const b=row('GO TO');koBtn(b,'✈ Planes',koClose,'#2e7d46');koBtn(b,'🏒 Hockey',()=>{koClose();FT_OFF=Date.now()+10*60e3;},'#2e7d46');
+ if(KO_CAMS[KO_CAM][1]==='earthcam')koBtn(b,koSnd?'Sound off':'Sound on',()=>{koSnd=!koSnd;koSound();koHide();koShow();},'#123a6b');koBtn(b,'✕ Hide these buttons',koHide,'#3a4556');
+ KO.appendChild(koBar);koBarT=setTimeout(koHide,10000);}
 
 function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
  try{
-  if(koTick()){led('planes');requestAnimationFrame(frame);return;}
-  if(ftTick()){led('planes');requestAnimationFrame(frame);return;}if(LEDFX==='planes')led('idle');
+  if(koTick()){led('sky');requestAnimationFrame(frame);return;}
+  if(ftTick()){led('planes');requestAnimationFrame(frame);return;}if(LEDFX==='planes'||LEDFX==='sky')led('idle');
   // the goal videos and 3D replays wait until the end-of-period song is finished; anything else may go ahead of them
   if(!S.scene&&S.queue.length&&!(PEND&&['clip','viz'].includes(S.queue[0].name))){S.scene=S.queue.shift();S.sceneT0=now;try{S.scene.onStart&&S.scene.onStart();}catch(e){}}
   if(!S.scene||S.scene.name!=='clip')hideFrame();
