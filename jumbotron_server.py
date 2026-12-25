@@ -894,7 +894,7 @@ def lights_blink():
 def lights_state():
     if not LEDS: return {'msg': 'The light file did not load.', 'ready': False}
     c, o = _run(['systemctl', 'is-active', 'jumbo-lights'], 5)
-    d = {'total': LEDS.total(), 'ready': LEDS.ready(), 'running': c == 0, 'busy': LIGHTS['busy'], 'on': LEDS.CFG['on'], 'fx': LEDS.STATE['fx'], 'orange': LEDS.CFG['orange'], 'blue': LEDS.CFG['blue'], 'glow': LEDS.CFG['glow']}
+    d = {'total': LEDS.total(), 'ready': LEDS.ready(), 'running': c == 0, 'busy': LIGHTS['busy'], 'on': LEDS.CFG['on'], 'fx': LEDS.STATE['fx'], 'orange': LEDS.CFG['orange'], 'blue': LEDS.CFG['blue'], 'glow': LEDS.CFG['glow'], 'late': LEDS.CFG['late'], 'planes': LEDS.CFG['planes']}
     last = LIGHTS['log'].strip().split('\n')[-1]
     if LIGHTS['busy']: d['msg'] = 'Working… ' + last
     elif LIGHTS['ok'] is False: d['msg'] = 'Setup did NOT work. Send this to Claude:\n' + LIGHTS['log'][-900:]
@@ -997,7 +997,10 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=s style="margin-top:12px"><b>4. Check the two rows.</b> Row by the screen = orange. Back row = blue. Inside the hole = dark.</div><button onclick="lt('t_rows')">Show the rows</button><button onclick="lt('t_chase')">Run around the box</button>
 <div class=s style="margin-top:12px"><b>5. Pick your colors.</b> Each button shows that color on the whole strip for 20 seconds and keeps it. 1 is the lightest, 5 is the deepest.</div><button onclick="lt('orange1')">Orange 1</button><button onclick="lt('orange2')">2</button><button onclick="lt('orange3')">3</button><button onclick="lt('orange4')">4</button><button onclick="lt('orange5')">5</button><br><button class=b2 onclick="lt('blue1')">Blue 1</button><button class=b2 onclick="lt('blue2')">2</button><button class=b2 onclick="lt('blue3')">3</button><button class=b2 onclick="lt('blue4')">4</button><button class=b2 onclick="lt('blue5')">5</button><br><button onclick="lt('t_both')">See both together</button><div class=s>Using now: <b id=on1>?</b></div>
 <div class=s style="margin-top:12px"><b>6. The quiet glow</b> (when nothing is happening). It stays steady.</div><button onclick="lt('glow1')">Soft</button><button onclick="lt('glow2')">Medium</button><button onclick="lt('glow3')">Bright</button><div class=s>Using now: <b id=gl1>?</b></div>
-<div class=s style="margin-top:12px"><b>Any time</b></div><button onclick="lt('horn')">Goal lights</button><button class=b2 onclick="lt('stop')">Stop the test</button><button class=b2 onclick="lt('on')">Lights on</button><button class=b2 onclick="lt('off')">Lights off</button>
+<div class=s style="margin-top:12px"><b>Behind the plane screen.</b> A quiet light that stays steady.</div><button onclick="lt('planes1')">Warm white</button><button onclick="lt('planes2')">Moonlight</button><button onclick="lt('planes3')">Night-sky blue</button><button onclick="lt('planes4')">None</button><div class=s>Using now: <b id=pl1>?</b></div>
+<div class=s style="margin-top:12px"><b>7. See each effect.</b> It plays for a few seconds, without sound.</div><button onclick="lt('horn')">Goal</button><button onclick="lt('win')">Win</button><button onclick="lt('opp')">Other team scores</button><button onclick="lt('pp')">Power play</button><button onclick="lt('en')">Empty net</button><button onclick="lt('last')">Last minute</button><button onclick="lt('pen')">Penalty</button><button onclick="lt('fight')">Fight</button><button onclick="lt('count')">Period countdown</button><button onclick="lt('end')">Period ends</button><button onclick="lt('alert')">Plane alert</button><button onclick="lt('runway')">Landing</button><button onclick="lt('orbit')">Space station</button>
+<div class=s style="margin-top:12px"><b>8. Music timing.</b> If the lights hit before the music, move them later. If they hit after it, move them sooner.</div><button class=b2 onclick="lt('later')">Lights a bit later</button><button class=b2 onclick="lt('sooner')">Lights a bit sooner</button><div class=s>Using now: <b id=la1>?</b></div>
+<div class=s style="margin-top:12px"><b>Any time</b></div><button class=b2 onclick="lt('stop')">Stop the test</button><button class=b2 onclick="lt('on')">Lights on</button><button class=b2 onclick="lt('off')">Lights off</button>
 <div class=s style="margin-top:12px"><b>If the lights stay dark</b></div><button onclick="post('/lights/blink','lb')">A. Blink the IO18 light</button><button onclick="post('/lights/check','lb')">B. Light check</button><div class=o id=lb style="user-select:text"></div>
 </div>
 <div class=sec><h2>Goal video + 3D replay check</h2><button onclick="chk()">Run the check</button><button class=b2 onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div>
@@ -1024,10 +1027,10 @@ async function team(t){t=(t||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(t)){
   show('tmo','Waiting for the jumbotron to switch… '+(30-2*i-2)+' s');}
  show('tmo','The jumbotron has not confirmed after 30 seconds. Restart it under The Pi, then try again.');}
 async function sup(k){const f=document.getElementById('s_'+k).files[0];if(!f){show('su','Pick the MP3 file first.');return;}show('su','Sending '+f.name+'…');try{const r=await fetch('/hub/sound?slot='+k,{method:'POST',body:f});if(r.ok){show('su','Saved '+f.name+'. Restarting the screen…');fetch('/cmd/reload',{method:'POST'}).catch(()=>{});}else show('su','Did not work: '+await r.text())}catch(e){show('su','No answer from the jumbotron.')}}
-let LTT=0;function ltShow(j){$('lm').textContent=(j.msg||'')+(j.on===false?' The lights are switched OFF.':'');$('ln').textContent=j.total||'?';$('on1').textContent='Orange '+(j.orange||'?')+' and Blue '+(j.blue||'?');$('gl1').textContent=['?','Soft','Medium','Bright'][j.glow||0];clearTimeout(LTT);if(j.busy)LTT=setTimeout(ltGet,2000);}
+let LTT=0;function ltShow(j){$('lm').textContent=(j.msg||'')+(j.on===false?' The lights are switched OFF.':'');$('ln').textContent=j.total||'?';$('on1').textContent='Orange '+(j.orange||'?')+' and Blue '+(j.blue||'?');$('pl1').textContent=['?','Warm white','Moonlight','Night-sky blue','None'][j.planes||0];$('la1').textContent=(j.late||0)/1000+' seconds';$('gl1').textContent=['?','Soft','Medium','Bright'][j.glow||0];clearTimeout(LTT);if(j.busy)LTT=setTimeout(ltGet,2000);}
 async function ltGet(){try{ltShow(await (await fetch('/admin/lights',{cache:'no-store'})).json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}ltGet();
 async function lt(c){try{const r=await fetch('/lights/'+c,{method:'POST'});if(!r.ok)throw 0;const j=await r.json();ltShow(j);ltSaid(c,j);}catch(e){$('lm').textContent='No answer from the jumbotron.';ltSaid(c,null);}}
-const LTN={t_colors:'Color test',t_ends:'Show first and last',t_rows:'Show the rows',t_chase:'Run around the box',horn:'Goal lights',stop:'Stop the test',on:'Lights on',off:'Lights off',more:'Moved the red light 1 later',fewer:'Moved the red light 1 back',setup:'Set up the lights',orange1:'Orange 1 (saved)',orange2:'Orange 2 (saved)',orange3:'Orange 3 (saved)',orange4:'Orange 4 (saved)',orange5:'Orange 5 (saved)',blue1:'Blue 1 (saved)',blue2:'Blue 2 (saved)',blue3:'Blue 3 (saved)',blue4:'Blue 4 (saved)',blue5:'Blue 5 (saved)',t_both:'See both together',glow1:'Soft glow (saved)',glow2:'Medium glow (saved)',glow3:'Bright glow (saved)'};
+const LTN={t_colors:'Color test',t_ends:'Show first and last',t_rows:'Show the rows',t_chase:'Run around the box',horn:'Goal',win:'Win',opp:'Other team scores',pp:'Power play',en:'Empty net',last:'Last minute',pen:'Penalty',fight:'Fight',count:'Period countdown',end:'Period ends',planes1:'Warm white behind the planes (saved)',planes2:'Moonlight behind the planes (saved)',planes3:'Night-sky blue behind the planes (saved)',planes4:'No light behind the planes (saved)',alert:'Plane alert',runway:'Landing',orbit:'Space station',later:'Lights a bit later (saved)',sooner:'Lights a bit sooner (saved)',stop:'Stop the test',on:'Lights on',off:'Lights off',more:'Moved the red light 1 later',fewer:'Moved the red light 1 back',setup:'Set up the lights',orange1:'Orange 1 (saved)',orange2:'Orange 2 (saved)',orange3:'Orange 3 (saved)',orange4:'Orange 4 (saved)',orange5:'Orange 5 (saved)',blue1:'Blue 1 (saved)',blue2:'Blue 2 (saved)',blue3:'Blue 3 (saved)',blue4:'Blue 4 (saved)',blue5:'Blue 5 (saved)',t_both:'See both together',glow1:'Soft glow (saved)',glow2:'Medium glow (saved)',glow3:'Bright glow (saved)'};
 // every click gets a clear answer, in a bar that stays in view at the bottom of the page
 function ltSaid(c,j){let b=$('ltbar');if(!b){b=document.createElement('div');b.id='ltbar';b.style.cssText='position:fixed;left:0;right:0;bottom:0;padding:14px 18px;font:700 18px Arial,Helvetica,sans-serif;color:#fff;text-align:center;z-index:9';document.body.appendChild(b);}
  const off=j&&j.on===false&&!/^t_/.test(j.fx||'')&&c!=='off';b.style.background=!j?'#a32020':off?'#8a5a00':'#1b7a38';
@@ -1128,7 +1131,9 @@ class H(http.server.SimpleHTTPRequestHandler):
             if p.path == '/led':
                 lq = urllib.parse.parse_qs(p.query)
                 if LEDS and 'night' in lq: LEDS.night(lq['night'][0] == '1')
-                elif LEDS: LEDS.set_fx(lq.get('fx', [''])[0], lq.get('c', [''])[0])
+                elif LEDS: 
+                    num = lambda k: float(lq[k][0]) if re.fullmatch(r'-?\d{1,4}(\.\d+)?', lq.get(k, [''])[0]) else None
+                    LEDS.set_fx(lq.get('fx', [''])[0], lq.get('c', [''])[0], lq.get('then', [None])[0], num('pos'), num('cd'), lq.get('team', [None])[0])
                 return self.send_bytes('ok', 'text/plain')
             if p.path == '/mode':
                 mq = urllib.parse.parse_qs(p.query)
@@ -1194,23 +1199,9 @@ class H(http.server.SimpleHTTPRequestHandler):
                 vid = ''.join(ch for ch in urllib.parse.parse_qs(p.query).get('id', [''])[0] if ch.isdigit())
                 path = os.path.join(CLIP_DIR, vid + '.mp4')
                 if not vid or not os.path.isfile(path): return self.send_bytes(b'no', 'text/plain', 404)
-                size = os.path.getsize(path); start, end = 0, size - 1; rng = self.headers.get('Range') or ''
-                if rng.startswith('bytes='):
-                    a, _, b = rng[6:].split(',')[0].partition('-')
-                    if a.strip(): start = int(a); end = int(b) if b.strip() else size - 1
-                    elif b.strip(): start = max(0, size - int(b))
-                    end = min(end, size - 1)
-                    self.send_response(206); self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
-                else:
-                    self.send_response(200)
-                self.send_header('Content-Type', 'video/mp4'); self.send_header('Accept-Ranges', 'bytes'); self.send_header('Content-Length', str(end - start + 1)); self.end_headers()
-                with open(path, 'rb') as f:
-                    f.seek(start); left = end - start + 1
-                    while left > 0:
-                        b = f.read(min(262144, left))
-                        if not b: break
-                        self.wfile.write(b); left -= len(b)
-                return
+                return self.send_part(path, 'video/mp4')
+            m = re.fullmatch(r'/sounds/([a-z0-9_]+\.mp3)', p.path)        # sounds in pieces, so the page can jump to the middle of a song
+            if m and os.path.isfile(os.path.join(HERE, 'sounds', m.group(1))): return self.send_part(os.path.join(HERE, 'sounds', m.group(1)), 'audio/mpeg')
             if p.path == '/vstat':
                 q2 = urllib.parse.parse_qs(p.query)
                 VSTAT.update({k: ''.join(c for c in q2.get(k, ['0'])[0] if c.isdigit())[:7] for k in ('d', 't', 'w', 'h')}); VSTAT['at'] = time.strftime('%I:%M %p')
@@ -1223,6 +1214,27 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_bytes(str(e), 'text/plain', 502)
         self._nocache = True  # program files: the browser must always ask for the newest copy (so an update shows without a restart)
         return super().do_GET()
+    def send_part(self, path, kind):
+        size = os.path.getsize(path); start, end = 0, size - 1; rng = self.headers.get('Range') or ''
+        if not re.fullmatch(r'bytes=(\d+-\d*|-\d+)', rng) or not size: rng = ''
+        if rng.startswith('bytes='):
+            a, _, b = rng[6:].split(',')[0].partition('-')
+            if a.strip(): start = int(a); end = int(b) if b.strip() else size - 1
+            elif b.strip(): start = max(0, size - int(b))
+            end = min(end, size - 1)
+            if start > end: return self.send_bytes(b'', 'text/plain', 416)
+            self.send_response(206); self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
+        else:
+            self.send_response(200)
+        if kind == 'audio/mpeg': self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Type', kind); self.send_header('Accept-Ranges', 'bytes'); self.send_header('Content-Length', str(end - start + 1)); self.end_headers()
+        with open(path, 'rb') as f:
+            f.seek(start); left = end - start + 1
+            while left > 0:
+                b = f.read(min(262144, left))
+                if not b: break
+                self.wfile.write(b); left -= len(b)
+        return
     def end_headers(self):
         if getattr(self, '_nocache', False) and self.path.split('?')[0].rsplit('.', 1)[-1].lower() in ('html', 'js', 'css', 'json', 'txt', '') :
             self.send_header('Cache-Control', 'no-cache')
@@ -1288,7 +1300,10 @@ class H(http.server.SimpleHTTPRequestHandler):
             if c == 'setup':
                 if not LIGHTS['busy']:
                     LIGHTS.update(busy=True, ok=None, log='Starting'); threading.Thread(target=lights_setup, daemon=True).start()
-            elif c in ('t_colors', 't_ends', 't_rows', 't_chase', 't_both', 'horn', 'pp', 'opp'): LEDS.set_fx(c)
+            elif c in ('t_colors', 't_ends', 't_rows', 't_chase', 't_both'): LEDS.set_fx(c)
+            elif c in ('horn', 'win', 'opp', 'pp', 'en', 'last', 'pen', 'fight', 'count', 'alert', 'runway', 'orbit', 'end'): LEDS.demo(c)
+            elif re.fullmatch(r'planes[1-4]', c): LEDS.planes(int(c[-1]))
+            elif c in ('later', 'sooner'): LEDS.late(50 if c == 'later' else -50)
             elif c in ('more', 'fewer'): LEDS.total(1 if c == 'more' else -1); LEDS.set_fx('t_ends')
             elif c == 'stop': LEDS.stop_test()
             elif c in ('on', 'off'): LEDS.switch(c == 'on')

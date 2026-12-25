@@ -720,7 +720,7 @@ function issMap(){if(!MAP||!ISS.sat||!S.iss)return;const s=issAt(new Date());if(
 function issCheck(){if(!S.iss||!ISS.sat||window.FT_DEMO)return;issPasses();const p=issNext();if(!p)return;const k=String(Math.round(p.start/60000));
  if(!ISS.alerted[k]&&nowMs()>=p.start-3*60e3&&nowMs()<p.end&&!alertOn){ISS.alerted[k]=1;for(const x in ISS.alerted)if(+x*60000<nowMs()-86400e3)delete ISS.alerted[x];save('ft.issal',ISS.alerted);showIss(p);}}
 function skyXY(az,el,R){const r=R*(90-el)/90,a=az*D2R;return [Math.sin(a)*r,-Math.cos(a)*r];}
-function showIss(p,test){alertOn=true;clearTimeout(timer);if(KIOSK||!TESTING)fetch('/led?fx=alert&c=ffffff').catch(()=>{});chime();
+function showIss(p,test){alertOn=true;clearTimeout(timer);if(KIOSK||!TESTING)fetch('/led?fx=orbit').catch(()=>{});chime();
  const ov=document.createElement('div');ov.className='alertov issov';const R=170;
  const path=p.track.map(([a,e])=>skyXY(a,e,R).map(v=>v.toFixed(1)).join(',')).join(' ');
  ov.innerHTML=`<div class="isswrap"><svg width="${R*2+60}" height="${R*2+60}" viewBox="${-R-30} ${-R-30} ${R*2+60} ${R*2+60}">
@@ -1139,7 +1139,8 @@ addEventListener('resize',fit);fit();
 let FOL=null,folTyped='',folMsg='',MYIP='';
 fetch('/info').then(r=>r.json()).then(j=>{MYIP=j.ip||''}).catch(()=>{});
 async function folPoll(){try{const j=await (await fetch('/track/state')).json();const was=FOL&&FOL.on,chg=JSON.stringify(j.last)+j.state+JSON.stringify(j.route)+(j.events||[]).length;
-  const before=FOL?JSON.stringify(FOL.last)+FOL.state+JSON.stringify(FOL.route)+(FOL.events||[]).length:'';FOL=j;
+  const before=FOL?JSON.stringify(FOL.last)+FOL.state+JSON.stringify(FOL.route)+(FOL.events||[]).length:'';const ps=FOL&&FOL.state;FOL=j;
+  if(ps&&ps!=='landed'&&j.state==='landed'&&(KIOSK||!TESTING))fetch('/led?fx=runway').catch(()=>{});
   if(picking||alertOn)return;if(!!was!==!!j.on||(j.on&&chg!==before&&!showSet))render(true);}catch(e){}}
 async function folSet(q){try{const r=await fetch('/track/set',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'q='+encodeURIComponent(q)});
   const j=await r.json();if(!r.ok){folMsg=j.error||'That did not work.';render();return}FOL=j;folTyped='';folMsg='';showSet=false;render()}catch(e){folMsg='Could not reach the jumbotron helper.';render()}}
