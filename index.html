@@ -1381,7 +1381,7 @@ function clearScenes(){const all=[S.scene].concat(S.queue||[]);for(const q of al
  try{hideFrame();document.querySelectorAll('video').forEach(v=>{if(v!==VD&&v.style&&v.style.position==='fixed'){v.pause();v.remove();}});}catch(e){}
  try{if(window.stopFx)stopFx();}catch(e){}try{clearInterval(hornTimer);horn.pause();}catch(e){}try{oppSnd.pause();}catch(e){}try{if(WINSONG){WINSONG.pause();WINSONG=null;}}catch(e){}try{led('idle');}catch(e){}}
 function resetState(){clearScenes();Object.assign(S,{mode:'boot',game:null,sched:null,schedAt:0,activeId:null,doneId:null,goalsSeen:null,queue:[],scene:null,roster:{}});}
-function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();TEST_T0=Date.now();S.introFor=null;S.introPer=null;S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);loadInfo(true);}
+function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();TEST_T0=Date.now();S.introFor=null;S.introPer=null;S.hypeFor=null;S.lastIntKey=null;S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);loadInfo(true);}
 function silence(){try{if(window.stopFx)stopFx();}catch(e){}try{if(typeof AC!=='undefined'&&AC)AC.suspend();}catch(e){}}
 function stopTest(){TEST=null;resetState();S.gen++;if(DEMO){silence();return;}setTimeout(()=>poll(S.gen),50);}
 function onKey(e){if(e.ctrlKey||e.altKey)return;if(e.key=='Escape'&&FALERT){faClear();return;}if(e.key=='Escape'&&CRED){closeCredits();return;}if(e.key=='Escape'&&PAGE){closePage();return;}if(e.key=='Escape'&&MENU){closeMenu();return;}if((e.key=='c'||e.key=='C')&&!TEST){runCheck();return;}if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
@@ -1543,7 +1543,7 @@ function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLA
 async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;const c=j.cmd;
   if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='stop'){closeCredits();if(TEST)stopTest();else clearScenes();}
   else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();
-  else if(/^snd_(horn|opp|period|song|penalty|penalty_opp|fight)$/.test(c||''))soundTest(c.slice(4));
+  else if(/^snd_(horn|opp|period|song|hype|penalty|penalty_opp|fight)$/.test(c||''))soundTest(c.slice(4));
   else if(c==='reload')safeReload();
   else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);
   else if(/^team_[A-Z]{3}$/.test(c||'')){try{localStorage.setItem('jt.team',c.slice(5));}catch(e){}location.reload();}}}catch(e){}setTimeout(pollCmd,3000);}
@@ -1748,6 +1748,7 @@ function soundTest(k){try{ac();}catch(e){}
  else if(k==='penalty_opp'||k==='fight'){if(!sndSlot(k))noteProblem('sound test: no '+k+' sound is saved on the Pi yet');}
  else if(k==='opp'){oppSnd.currentTime=0;oppSnd.play().catch(e=>noteProblem('sound test: opponent sound did not play: '+(e&&e.name||e)));}
  else if(k==='period')sndPeriodEnd();
+ else if(k==='hype'){if(!HYPE_OK)noteProblem('sound test: no hype music is saved on the Pi yet');else hypePlay(8,7);}
  else if(k==='song'){const a=new Audio(BASE+'media/win_song.mp3');a.play().catch(e=>noteProblem('sound test: win song did not play: '+(e&&e.name||e)));setTimeout(()=>{let v=1;const iv=setInterval(()=>{v-=.1;if(v<=0){clearInterval(iv);a.pause();}else a.volume=v;},80);},8000);}}
 // ===== freeze guard (Dec 20): problems are kept on the screen itself until the helper takes them, and a live game
 // that gets no NHL answer for 60 seconds restarts the page (a quiet game still gets answers, so it never restarts then) =====

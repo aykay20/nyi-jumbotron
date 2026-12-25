@@ -476,6 +476,21 @@ input[type=file]{font-size:18px;margin:16px 0}button{font-size:22px;padding:12px
 <div class="box"><b>1.</b> Click <b>Choose File</b> and pick the <b>jumbotron.zip</b> file you downloaded.<br><b>2.</b> Click <b>Update</b>.<br>
 <form method="POST" action="/update" enctype="multipart/form-data"><input type="file" name="zip" accept=".zip"><br><button type="submit">Update</button></form></div></body></html>'''
 
+# ---------- AK's own sounds: a second copy outside the program folder, put back if one ever goes missing ----------
+SOUND_SLOTS = ('hype', 'period_end', 'penalty', 'penalty_opp', 'fight')
+SOUND_COPY = os.path.expanduser('~/.jumbotron-sounds')
+def sound_names():
+    try: d = json.load(open(os.path.join(HERE, 'sounds', 'names.json'))); return d if isinstance(d, dict) else {}
+    except Exception: return {}
+def keep_sounds():
+    try:
+        here = os.path.join(HERE, 'sounds'); os.makedirs(here, exist_ok=True); os.makedirs(SOUND_COPY, exist_ok=True)
+        for n in [k + '.mp3' for k in SOUND_SLOTS + ('anthem_us', 'anthem_ca')] + ['names.json']:
+            a, b = os.path.join(here, n), os.path.join(SOUND_COPY, n); ha, hb = [os.path.isfile(x) and os.path.getsize(x) > 0 for x in (a, b)]
+            if ha and (not hb or os.path.getmtime(a) != os.path.getmtime(b) or os.path.getsize(a) != os.path.getsize(b)): shutil.copy2(a, b + '.new'); os.replace(b + '.new', b)
+            elif hb and not ha: shutil.copy2(b, a); problem('put back a missing sound: ' + n)
+    except Exception as e: problem('could not copy the sounds: %s' % e)
+
 def install_zip(data):
     zf = zipfile.ZipFile(io.BytesIO(data))
     names = [n for n in zf.namelist() if n.endswith('index.html')]
@@ -982,14 +997,14 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=s style="margin:4px 0 14px">One click. No file and no restart needed. It also checks by itself every 5 minutes, but never during a game.</div>
 <div class=s>Or install a zip file by hand:</div><input type=file id=zip accept=".zip"> <button onclick="upd()">Update</button><div class=o id=u></div>
 </div>
-<div class=sec><h2>Your sounds</h2><p style="opacity:.75;margin:4px 0 8px">Pick an MP3 from your computer and click Save. It is saved on the Pi only. The jumbotron uses it from the next restart of the screen (about 15 seconds).</p>
-<div>Hype music (big drop at 2:08): <input type=file id=s_hype accept=".mp3,audio/mpeg"> <button onclick="sup('hype')">Save</button></div>
-<div>Period ends, or an Islanders loss: <input type=file id=s_period_end accept=".mp3,audio/mpeg"> <button onclick="sup('period_end')">Save</button></div>
-<div>Islanders penalty: <input type=file id=s_penalty accept=".mp3,audio/mpeg"> <button onclick="sup('penalty')">Save</button></div>
-<div>Other team's penalty: <input type=file id=s_penalty_opp accept=".mp3,audio/mpeg"> <button onclick="sup('penalty_opp')">Save</button></div>
-<div>Fight: <input type=file id=s_fight accept=".mp3,audio/mpeg"> <button onclick="sup('fight')">Save</button></div>
+<div class=sec><h2>Your sounds</h2><p style="opacity:.75;margin:4px 0 8px">Pick an MP3 from your computer and click Save. It is saved on the Pi only, and updates don't touch it. The box next to a sound always goes back to "No file chosen", so look at the line under it to see what is saved. The jumbotron uses it from the next restart of the screen (about 15 seconds).</p>
+<div>Hype music (big drop at 2:08): <input type=file id=s_hype accept=".mp3,audio/mpeg"> <button onclick="sup('hype')">Save</button><div class=s id=h_hype>Checking…</div></div>
+<div>Period ends, or an Islanders loss: <input type=file id=s_period_end accept=".mp3,audio/mpeg"> <button onclick="sup('period_end')">Save</button><div class=s id=h_period_end>Checking…</div></div>
+<div>Islanders penalty: <input type=file id=s_penalty accept=".mp3,audio/mpeg"> <button onclick="sup('penalty')">Save</button><div class=s id=h_penalty>Checking…</div></div>
+<div>Other team's penalty: <input type=file id=s_penalty_opp accept=".mp3,audio/mpeg"> <button onclick="sup('penalty_opp')">Save</button><div class=s id=h_penalty_opp>Checking…</div></div>
+<div>Fight: <input type=file id=s_fight accept=".mp3,audio/mpeg"> <button onclick="sup('fight')">Save</button><div class=s id=h_fight>Checking…</div></div>
 <div class=o id=su></div></div>
-<div class=sec><h2>Sound test</h2><p style="opacity:.75;margin:4px 0 8px">Plays one sound on the jumbotron's speaker. If you hear nothing, the Internet check lists what went wrong.</p><button onclick="cmd('snd_horn')">Goal horn</button><button onclick="cmd('snd_opp')">Opponent goal sound</button><button onclick="cmd('snd_period')">Period-end sound</button><button onclick="cmd('snd_song')">Win song</button><button onclick="cmd('snd_penalty')">Islanders penalty</button><button onclick="cmd('snd_penalty_opp')">Other team's penalty</button><button onclick="cmd('snd_fight')">Fight</button></div>
+<div class=sec><h2>Sound test</h2><p style="opacity:.75;margin:4px 0 8px">Plays one sound on the jumbotron's speaker. If you hear nothing, the Internet check lists what went wrong.</p><button onclick="cmd('snd_horn')">Goal horn</button><button onclick="cmd('snd_opp')">Opponent goal sound</button><button onclick="cmd('snd_period')">Period-end sound</button><button onclick="cmd('snd_song')">Win song</button><button onclick="cmd('snd_hype')">Hype music (15 seconds)</button><button onclick="cmd('snd_penalty')">Islanders penalty</button><button onclick="cmd('snd_penalty_opp')">Other team's penalty</button><button onclick="cmd('snd_fight')">Fight</button></div>
 <div class=sec><h2>Lights</h2><div class=o id=lm style="margin:0 0 10px">Checking…</div>
 <div class=s><b>1. One time only:</b> then restart the Pi.</div><button onclick="lt('setup')">Set up the lights</button>
 <div class=s style="margin-top:12px"><b>2. Do they all work?</b> Every light goes red, green, blue, white.</div><button onclick="lt('t_colors')">Color test</button>
@@ -1026,7 +1041,12 @@ async function team(t){t=(t||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(t)){
   if(j.team===t&&j.team_at>t0){show('tmo',t==='NYI'?'✔ Confirmed: the jumbotron is following the Islanders again.':'✔ Confirmed: the jumbotron is now following '+t+'. It shows a red TEST · FOLLOWING '+t+' tag.');return;}}catch(e){}
   show('tmo','Waiting for the jumbotron to switch… '+(30-2*i-2)+' s');}
  show('tmo','The jumbotron has not confirmed after 30 seconds. Restart it under The Pi, then try again.');}
-async function sup(k){const f=document.getElementById('s_'+k).files[0];if(!f){show('su','Pick the MP3 file first.');return;}show('su','Sending '+f.name+'…');try{const r=await fetch('/hub/sound?slot='+k,{method:'POST',body:f});if(r.ok){show('su','Saved '+f.name+'. Restarting the screen…');fetch('/cmd/reload',{method:'POST'}).catch(()=>{});}else show('su','Did not work: '+await r.text())}catch(e){show('su','No answer from the jumbotron.')}}
+let HP=null;async function sndList(){let j;try{const r=await fetch('/hub/sounds',{cache:'no-store'});if(!r.ok)throw 0;j=await r.json();}catch(e){for(const k of ['hype','period_end','penalty','penalty_opp','fight'])$('h_'+k).textContent='No answer from the jumbotron.';return;}
+ for(const k in j){const d=$('h_'+k),i=j[k];if(!d)continue;d.textContent='';if(!i){d.textContent='✖ Nothing saved here yet.';d.style.color='#ffb0a0';continue;}d.style.color='#8fe0a8';
+  const t=document.createElement('span');t.textContent='✔ Saved on the Pi'+(i.name?': '+i.name:'')+' ('+i.when+')';d.appendChild(t);const b=document.createElement('button');b.className='b2';b.textContent='▶ Hear it on this device';b.style.cssText='font-size:15px;padding:7px 12px;margin-left:10px';
+  b.onclick=()=>{if(HP){HP.pause();const me=HP._b===b;HP._b.textContent='▶ Hear it on this device';HP=null;if(me)return;}const a=new Audio('/sounds/'+k+'.mp3?'+i.at);a._b=b;HP=a;b.textContent='■ Stop';a.onended=()=>{if(HP===a){b.textContent='▶ Hear it on this device';HP=null;}};a.play().catch(()=>{b.textContent='This file does not play';HP=null;});};d.appendChild(b);
+  const m=new Audio();m.preload='metadata';m.onloadedmetadata=()=>{if(isFinite(m.duration)){const q=Math.round(m.duration);t.textContent+=', '+(q>59?Math.floor(q/60)+' min '+q%60+' sec':q+' sec')+' long';}};m.src='/sounds/'+k+'.mp3?'+i.at;}}sndList();
+async function sup(k){const f=document.getElementById('s_'+k).files[0];if(!f){show('su','Pick the MP3 file first.');return;}show('su','Sending '+f.name+'…');try{const r=await fetch('/hub/sound?slot='+k+'&name='+encodeURIComponent(f.name),{method:'POST',body:f});if(r.ok){show('su','Saved '+f.name+'. Restarting the screen…');sndList();fetch('/cmd/reload',{method:'POST'}).catch(()=>{});}else show('su','Did not work: '+await r.text())}catch(e){show('su','No answer from the jumbotron.')}}
 let LTT=0;function ltShow(j){$('lm').textContent=(j.msg||'')+(j.on===false?' The lights are switched OFF.':'');$('ln').textContent=j.total||'?';$('on1').textContent='Orange '+(j.orange||'?')+' and Blue '+(j.blue||'?');$('pl1').textContent=['?','Warm white','Moonlight','Night-sky blue','None'][j.planes||0];$('la1').textContent=(j.late||0)/1000+' seconds';$('gl1').textContent=['?','Soft','Medium','Bright'][j.glow||0];clearTimeout(LTT);if(j.busy)LTT=setTimeout(ltGet,2000);}
 async function ltGet(){try{ltShow(await (await fetch('/admin/lights',{cache:'no-store'})).json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}ltGet();
 async function lt(c){try{const r=await fetch('/lights/'+c,{method:'POST'});if(!r.ok)throw 0;const j=await r.json();ltShow(j);ltSaid(c,j);}catch(e){$('lm').textContent='No answer from the jumbotron.';ltSaid(c,null);}}
@@ -1088,7 +1108,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                 if p.path == '/auth/logout':
                     return self.redirect('/', 'jt=; Max-Age=0; Path=/')
                 if not self.authed():
-                    if p.path in ('/update', '/check', '/track'): return self.redirect('/')
+                    if p.path in ('/update', '/check', '/track') or self.headers.get('Sec-Fetch-Dest') == 'document' or 'text/html' in (self.headers.get('Accept') or ''): return self.redirect('/')
                     return self.send_bytes('Sign in first: open the control page.', 'text/plain', 401)
             if p.path == '/auth/reset' and self.local_only():
                 _save_auth({}); return self.send_bytes(json.dumps({'ok': True}), 'application/json')
@@ -1100,6 +1120,13 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes(json.dumps({'msg': net_report()}), 'application/json')
             if p.path == '/admin/touch':
                 return self.send_bytes(json.dumps({'msg': touch_report()}), 'application/json')
+            if p.path == '/hub/sounds':
+                names, out = sound_names(), {}
+                for k in SOUND_SLOTS:
+                    f = os.path.join(HERE, 'sounds', k + '.mp3')
+                    if os.path.isfile(f) and os.path.getsize(f): m = os.path.getmtime(f); out[k] = {'name': names.get(k, ''), 'at': int(m), 'when': time.strftime('%b %d, %I:%M %p', time.localtime(m)).replace(' 0', ' ')}
+                    else: out[k] = None
+                return self.send_bytes(json.dumps(out), 'application/json')
             if p.path == '/admin/lights':
                 return self.send_bytes(json.dumps(lights_state()), 'application/json')
             if p.path == '/admin/status':
@@ -1369,10 +1396,13 @@ class H(http.server.SimpleHTTPRequestHandler):
             if not (data[:3] == b'ID3' or (data[0] == 0xFF and (data[1] & 0xE0) == 0xE0)): return self.send_bytes('That is not an MP3 file.', 'text/plain', 400)
             os.makedirs(os.path.join(HERE, 'sounds'), exist_ok=True)
             with open(os.path.join(HERE, 'sounds', slot + '.mp3'), 'wb') as f: f.write(data)
+            names = sound_names(); names[slot] = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('name', [''])[0][:80]
+            with open(os.path.join(HERE, 'sounds', 'names.json'), 'w') as f: json.dump(names, f)
+            keep_sounds()
             return self.send_bytes('ok', 'text/plain')
         if path.startswith('/cmd/'):
             c = path[5:]
-            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_penalty', 'snd_penalty_opp', 'snd_fight', 'reload') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
+            if c not in ('check', 'test', 'stop', 'win', 'credits', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_hype', 'snd_penalty', 'snd_penalty_opp', 'snd_fight', 'reload') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
             CMD['id'] += 1; CMD['cmd'] = c
             return self.send_bytes('ok', 'text/plain')
         if path != '/update': return self.send_bytes('no', 'text/plain', 404)
@@ -1457,4 +1487,5 @@ if __name__ == '__main__':
         try: POWER.start()
         except Exception as e: problem('power check did not start: %s' % e)
     threading.Thread(target=lambda: (time.sleep(20), repo_name()), daemon=True).start()
+    keep_sounds()
     S(('0.0.0.0', 8765), H).serve_forever()
