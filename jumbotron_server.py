@@ -894,7 +894,7 @@ def lights_blink():
 def lights_state():
     if not LEDS: return {'msg': 'The light file did not load.', 'ready': False}
     c, o = _run(['systemctl', 'is-active', 'jumbo-lights'], 5)
-    d = {'total': LEDS.total(), 'ready': LEDS.ready(), 'running': c == 0, 'busy': LIGHTS['busy'], 'on': LEDS.CFG['on'], 'fx': LEDS.STATE['fx'], 'orange': LEDS.CFG['orange'], 'blue': LEDS.CFG['blue']}
+    d = {'total': LEDS.total(), 'ready': LEDS.ready(), 'running': c == 0, 'busy': LIGHTS['busy'], 'on': LEDS.CFG['on'], 'fx': LEDS.STATE['fx'], 'orange': LEDS.CFG['orange'], 'blue': LEDS.CFG['blue'], 'glow': LEDS.CFG['glow']}
     last = LIGHTS['log'].strip().split('\n')[-1]
     if LIGHTS['busy']: d['msg'] = 'Working… ' + last
     elif LIGHTS['ok'] is False: d['msg'] = 'Setup did NOT work. Send this to Claude:\n' + LIGHTS['log'][-900:]
@@ -996,6 +996,7 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=s style="margin-top:12px"><b>3. Find the last light.</b> The first light is green. The red one must be the very last light on the strip.</div><button onclick="lt('t_ends')">Show first and last</button><button class=b2 onclick="lt('more')">Red is too early: move it 1 later</button><button class=b2 onclick="lt('fewer')">No red light: move it 1 back</button><div class=s>Lights on the strip: <b id=ln>?</b></div>
 <div class=s style="margin-top:12px"><b>4. Check the two rows.</b> Row by the screen = orange. Back row = blue. Inside the hole = dark.</div><button onclick="lt('t_rows')">Show the rows</button><button onclick="lt('t_chase')">Run around the box</button>
 <div class=s style="margin-top:12px"><b>5. Pick your colors.</b> Each button shows that color on the whole strip for 20 seconds and keeps it. 1 is the lightest, 5 is the deepest.</div><button onclick="lt('orange1')">Orange 1</button><button onclick="lt('orange2')">2</button><button onclick="lt('orange3')">3</button><button onclick="lt('orange4')">4</button><button onclick="lt('orange5')">5</button><br><button class=b2 onclick="lt('blue1')">Blue 1</button><button class=b2 onclick="lt('blue2')">2</button><button class=b2 onclick="lt('blue3')">3</button><button class=b2 onclick="lt('blue4')">4</button><button class=b2 onclick="lt('blue5')">5</button><br><button onclick="lt('t_both')">See both together</button><div class=s>Using now: <b id=on1>?</b></div>
+<div class=s style="margin-top:12px"><b>6. The quiet glow</b> (when nothing is happening). It stays steady.</div><button onclick="lt('glow1')">Soft</button><button onclick="lt('glow2')">Medium</button><button onclick="lt('glow3')">Bright</button><div class=s>Using now: <b id=gl1>?</b></div>
 <div class=s style="margin-top:12px"><b>Any time</b></div><button onclick="lt('horn')">Goal lights</button><button class=b2 onclick="lt('stop')">Stop the test</button><button class=b2 onclick="lt('on')">Lights on</button><button class=b2 onclick="lt('off')">Lights off</button>
 <div class=s style="margin-top:12px"><b>If the lights stay dark</b></div><button onclick="post('/lights/blink','lb')">A. Blink the IO18 light</button><button onclick="post('/lights/check','lb')">B. Light check</button><div class=o id=lb style="user-select:text"></div>
 </div>
@@ -1023,10 +1024,10 @@ async function team(t){t=(t||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(t)){
   show('tmo','Waiting for the jumbotron to switch… '+(30-2*i-2)+' s');}
  show('tmo','The jumbotron has not confirmed after 30 seconds. Restart it under The Pi, then try again.');}
 async function sup(k){const f=document.getElementById('s_'+k).files[0];if(!f){show('su','Pick the MP3 file first.');return;}show('su','Sending '+f.name+'…');try{const r=await fetch('/hub/sound?slot='+k,{method:'POST',body:f});if(r.ok){show('su','Saved '+f.name+'. Restarting the screen…');fetch('/cmd/reload',{method:'POST'}).catch(()=>{});}else show('su','Did not work: '+await r.text())}catch(e){show('su','No answer from the jumbotron.')}}
-let LTT=0;function ltShow(j){$('lm').textContent=(j.msg||'')+(j.on===false?' The lights are switched OFF.':'');$('ln').textContent=j.total||'?';$('on1').textContent='Orange '+(j.orange||'?')+' and Blue '+(j.blue||'?');clearTimeout(LTT);if(j.busy)LTT=setTimeout(ltGet,2000);}
+let LTT=0;function ltShow(j){$('lm').textContent=(j.msg||'')+(j.on===false?' The lights are switched OFF.':'');$('ln').textContent=j.total||'?';$('on1').textContent='Orange '+(j.orange||'?')+' and Blue '+(j.blue||'?');$('gl1').textContent=['?','Soft','Medium','Bright'][j.glow||0];clearTimeout(LTT);if(j.busy)LTT=setTimeout(ltGet,2000);}
 async function ltGet(){try{ltShow(await (await fetch('/admin/lights',{cache:'no-store'})).json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}ltGet();
 async function lt(c){try{const r=await fetch('/lights/'+c,{method:'POST'});if(!r.ok)throw 0;const j=await r.json();ltShow(j);ltSaid(c,j);}catch(e){$('lm').textContent='No answer from the jumbotron.';ltSaid(c,null);}}
-const LTN={t_colors:'Color test',t_ends:'Show first and last',t_rows:'Show the rows',t_chase:'Run around the box',horn:'Goal lights',stop:'Stop the test',on:'Lights on',off:'Lights off',more:'Moved the red light 1 later',fewer:'Moved the red light 1 back',setup:'Set up the lights',orange1:'Orange 1 (saved)',orange2:'Orange 2 (saved)',orange3:'Orange 3 (saved)',orange4:'Orange 4 (saved)',orange5:'Orange 5 (saved)',blue1:'Blue 1 (saved)',blue2:'Blue 2 (saved)',blue3:'Blue 3 (saved)',blue4:'Blue 4 (saved)',blue5:'Blue 5 (saved)',t_both:'See both together'};
+const LTN={t_colors:'Color test',t_ends:'Show first and last',t_rows:'Show the rows',t_chase:'Run around the box',horn:'Goal lights',stop:'Stop the test',on:'Lights on',off:'Lights off',more:'Moved the red light 1 later',fewer:'Moved the red light 1 back',setup:'Set up the lights',orange1:'Orange 1 (saved)',orange2:'Orange 2 (saved)',orange3:'Orange 3 (saved)',orange4:'Orange 4 (saved)',orange5:'Orange 5 (saved)',blue1:'Blue 1 (saved)',blue2:'Blue 2 (saved)',blue3:'Blue 3 (saved)',blue4:'Blue 4 (saved)',blue5:'Blue 5 (saved)',t_both:'See both together',glow1:'Soft glow (saved)',glow2:'Medium glow (saved)',glow3:'Bright glow (saved)'};
 // every click gets a clear answer, in a bar that stays in view at the bottom of the page
 function ltSaid(c,j){let b=$('ltbar');if(!b){b=document.createElement('div');b.id='ltbar';b.style.cssText='position:fixed;left:0;right:0;bottom:0;padding:14px 18px;font:700 18px Arial,Helvetica,sans-serif;color:#fff;text-align:center;z-index:9';document.body.appendChild(b);}
  const off=j&&j.on===false&&!/^t_/.test(j.fx||'')&&c!=='off';b.style.background=!j?'#a32020':off?'#8a5a00':'#1b7a38';
@@ -1292,6 +1293,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             elif c == 'stop': LEDS.stop_test()
             elif c in ('on', 'off'): LEDS.switch(c == 'on')
             elif re.fullmatch(r'orange[1-5]', c): LEDS.orange(int(c[-1]))
+            elif re.fullmatch(r'glow[1-3]', c): LEDS.glow(int(c[-1]))
             elif re.fullmatch(r'blue[1-5]', c): LEDS.blue(int(c[-1]))
             elif c == 'check': return self.send_bytes(json.dumps({'msg': lights_check()}), 'application/json')
             elif c == 'blink': return self.send_bytes(json.dumps({'msg': lights_blink()}), 'application/json')

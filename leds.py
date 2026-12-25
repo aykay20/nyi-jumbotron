@@ -9,7 +9,7 @@ ROW = 34; BRIGHT = 90; PORT = 8766
 ORANGES = ((255, 70, 0), (255, 55, 0), (255, 42, 0), (255, 32, 0), (255, 22, 0)); ORANGE = ORANGES[2]
 BLUES = ((0, 95, 180), (0, 70, 180), (0, 48, 180), (0, 28, 180), (0, 8, 180)); BLUE = BLUES[2]; RED = (220, 0, 0); WHITE = (255, 255, 255); GREEN = (0, 200, 0); OFF = (0, 0, 0)
 def _load():
-    c = {'total': 70, 'on': True, 'night': False, 'orange': 3, 'blue': 3}
+    c = {'total': 70, 'on': True, 'night': False, 'orange': 3, 'blue': 3, 'glow': 2}
     try: c.update({k: v for k, v in json.load(open(CONF)).items() if k in c})
     except Exception: pass
     return c
@@ -48,6 +48,8 @@ def orange(n):
 def blue(n):
     global BLUE
     CFG['blue'] = max(1, min(5, n)); BLUE = BLUES[CFG['blue'] - 1]; _save(); set_fx('t_blue')
+GLOWS = {1: .25, 2: .45, 3: .75}   # how bright the quiet glow is
+def glow(n): CFG['glow'] = max(1, min(3, n)); _save(); stop_test()
 def switch(on): CFG['on'] = bool(on); _save()
 def night(on):
     if CFG['night'] != bool(on): CFG['night'] = bool(on); _save()
@@ -75,7 +77,7 @@ def colors(fx, age, t, n, alert=RED):
         elif fx == 't_both': c = ORANGE if (i * 6 // ROW) % 2 else BLUE
         elif fx == 't_rows': c = ORANGE if row == 0 else BLUE
         elif fx == 't_chase': c = ORANGE if (i - int(t * 12)) % ROW < 5 else _dim(BLUE, .2)
-        elif fx == 'idle': c = _dim(BLUE if (i * 6 // ROW) % 2 else ORANGE, 0.25 + 0.1 * math.sin(t * 1.2))
+        elif fx == 'idle': c = _dim(BLUE if (i * 6 // ROW) % 2 else ORANGE, GLOWS.get(CFG['glow'], .45))   # steady: no breathing
         elif fx == 'horn': c = ORANGE if (i * 6 // ROW + int(t * 6) + row) % 2 else BLUE
         elif fx == 'win':   # wild orange/blue mix: random flicker, only the two team colors
             r = (math.sin((i + row * ROW) * 12.9898 + int(t * 14) * 78.233) * 43758.5453) % 1.0
