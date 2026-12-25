@@ -5,20 +5,26 @@
 import json, math, os, socket, threading, time
 CONF = os.path.join(os.path.expanduser('~'), '.jumbotron-lights.json')   # outside the jumbotron folder, so updates keep it
 ROW = 34; BRIGHT = 90; PORT = 8766
-ORANGE = (248, 101, 33); BLUE = (0, 70, 140); RED = (220, 0, 0); WHITE = (255, 255, 255); GREEN = (0, 200, 0); OFF = (0, 0, 0)
+# LEDs show green much stronger than a screen does, so the screen's Islanders orange looks yellow here. These are mixed for the strip.
+ORANGES = ((255, 70, 0), (255, 55, 0), (255, 42, 0), (255, 32, 0), (255, 22, 0)); ORANGE = ORANGES[2]
+BLUES = ((0, 95, 180), (0, 70, 180), (0, 48, 180), (0, 28, 180), (0, 8, 180)); BLUE = BLUES[2]; RED = (220, 0, 0); WHITE = (255, 255, 255); GREEN = (0, 200, 0); OFF = (0, 0, 0)
 def _load():
-    c = {'total': 70, 'on': True, 'night': False}
+    c = {'total': 70, 'on': True, 'night': False, 'orange': 3, 'blue': 3}
     try: c.update({k: v for k, v in json.load(open(CONF)).items() if k in c})
     except Exception: pass
     return c
 CFG = _load()
+try: ORANGE = ORANGES[int(CFG['orange']) - 1]
+except Exception: CFG['orange'] = 3
+try: BLUE = BLUES[int(CFG['blue']) - 1]
+except Exception: CFG['blue'] = 3
 def _save():
     try:
         with open(CONF + '.tmp', 'w') as f: json.dump(CFG, f)
         os.replace(CONF + '.tmp', CONF)
     except Exception: pass
 STATE = {'fx': 'idle', 'since': time.time(), 'color': RED}
-LASTS = {'horn': 45, 'opp': 4, 'win': 240, 'alert': 8, 't_colors': 16, 't_ends': 300, 't_rows': 60, 't_chase': 30}
+LASTS = {'horn': 45, 'opp': 4, 'win': 240, 'alert': 8, 't_colors': 16, 't_ends': 300, 't_rows': 60, 't_chase': 30, 't_orange': 20, 't_blue': 20, 't_both': 30}
 KEEP = ('idle', 'pp', 'pk', 'en', 'off')          # what the screen wants when nothing special is happening
 RESUME = {'fx': 'idle'}
 def set_fx(fx, color=None):
@@ -36,6 +42,12 @@ def stop_test():
 def total(change=0):
     if change: CFG['total'] = max(1, min(120, int(CFG['total']) + change)); _save()
     return CFG['total']
+def orange(n):
+    global ORANGE
+    CFG['orange'] = max(1, min(5, n)); ORANGE = ORANGES[CFG['orange'] - 1]; _save(); set_fx('t_orange')
+def blue(n):
+    global BLUE
+    CFG['blue'] = max(1, min(5, n)); BLUE = BLUES[CFG['blue'] - 1]; _save(); set_fx('t_blue')
 def switch(on): CFG['on'] = bool(on); _save()
 def night(on):
     if CFG['night'] != bool(on): CFG['night'] = bool(on); _save()
@@ -58,7 +70,10 @@ def colors(fx, age, t, n, alert=RED):
     for p in places(n):
         if p is None: out.append(OFF); continue
         row, i = p
-        if fx == 't_rows': c = ORANGE if row == 0 else (0, 60, 200)
+        if fx == 't_orange': c = ORANGE
+        elif fx == 't_blue': c = BLUE
+        elif fx == 't_both': c = ORANGE if (i * 6 // ROW) % 2 else BLUE
+        elif fx == 't_rows': c = ORANGE if row == 0 else BLUE
         elif fx == 't_chase': c = ORANGE if (i - int(t * 12)) % ROW < 5 else _dim(BLUE, .2)
         elif fx == 'idle': c = _dim(BLUE if (i * 6 // ROW) % 2 else ORANGE, 0.25 + 0.1 * math.sin(t * 1.2))
         elif fx == 'horn': c = ORANGE if (i * 6 // ROW + int(t * 6) + row) % 2 else BLUE

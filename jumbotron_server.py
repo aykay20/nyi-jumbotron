@@ -894,7 +894,7 @@ def lights_blink():
 def lights_state():
     if not LEDS: return {'msg': 'The light file did not load.', 'ready': False}
     c, o = _run(['systemctl', 'is-active', 'jumbo-lights'], 5)
-    d = {'total': LEDS.total(), 'ready': LEDS.ready(), 'running': c == 0, 'busy': LIGHTS['busy'], 'on': LEDS.CFG['on']}
+    d = {'total': LEDS.total(), 'ready': LEDS.ready(), 'running': c == 0, 'busy': LIGHTS['busy'], 'on': LEDS.CFG['on'], 'fx': LEDS.STATE['fx'], 'orange': LEDS.CFG['orange'], 'blue': LEDS.CFG['blue']}
     last = LIGHTS['log'].strip().split('\n')[-1]
     if LIGHTS['busy']: d['msg'] = 'Working… ' + last
     elif LIGHTS['ok'] is False: d['msg'] = 'Setup did NOT work. Send this to Claude:\n' + LIGHTS['log'][-900:]
@@ -995,8 +995,10 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=s style="margin-top:12px"><b>2. Do they all work?</b> Every light goes red, green, blue, white.</div><button onclick="lt('t_colors')">Color test</button>
 <div class=s style="margin-top:12px"><b>3. Find the last light.</b> The first light is green. The red one must be the very last light on the strip.</div><button onclick="lt('t_ends')">Show first and last</button><button class=b2 onclick="lt('more')">Red is too early: move it 1 later</button><button class=b2 onclick="lt('fewer')">No red light: move it 1 back</button><div class=s>Lights on the strip: <b id=ln>?</b></div>
 <div class=s style="margin-top:12px"><b>4. Check the two rows.</b> Row by the screen = orange. Back row = blue. Inside the hole = dark.</div><button onclick="lt('t_rows')">Show the rows</button><button onclick="lt('t_chase')">Run around the box</button>
+<div class=s style="margin-top:12px"><b>5. Pick your colors.</b> Each button shows that color on the whole strip for 20 seconds and keeps it. 1 is the lightest, 5 is the deepest.</div><button onclick="lt('orange1')">Orange 1</button><button onclick="lt('orange2')">2</button><button onclick="lt('orange3')">3</button><button onclick="lt('orange4')">4</button><button onclick="lt('orange5')">5</button><br><button class=b2 onclick="lt('blue1')">Blue 1</button><button class=b2 onclick="lt('blue2')">2</button><button class=b2 onclick="lt('blue3')">3</button><button class=b2 onclick="lt('blue4')">4</button><button class=b2 onclick="lt('blue5')">5</button><br><button onclick="lt('t_both')">See both together</button><div class=s>Using now: <b id=on1>?</b></div>
 <div class=s style="margin-top:12px"><b>Any time</b></div><button onclick="lt('horn')">Goal lights</button><button class=b2 onclick="lt('stop')">Stop the test</button><button class=b2 onclick="lt('on')">Lights on</button><button class=b2 onclick="lt('off')">Lights off</button>
-<div class=s style="margin-top:12px"><b>If the lights stay dark</b></div><button onclick="post('/lights/blink','lb')">A. Blink the IO18 light</button><button onclick="post('/lights/check','lb')">B. Light check</button><div class=o id=lb style="user-select:text"></div></div>
+<div class=s style="margin-top:12px"><b>If the lights stay dark</b></div><button onclick="post('/lights/blink','lb')">A. Blink the IO18 light</button><button onclick="post('/lights/check','lb')">B. Light check</button><div class=o id=lb style="user-select:text"></div>
+</div>
 <div class=sec><h2>Goal video + 3D replay check</h2><button onclick="chk()">Run the check</button><button class=b2 onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div>
 <div class=sec><h2>Follow a flight</h2><input type=text id=fl placeholder="B6 123"> <button onclick="fol()">Follow</button><button class=b2 onclick="unf()">Stop following</button><div class=o id=f></div></div>
 <div class=sec><h2>Watch-list photo (private)</h2><div class=s>Shown on the card when that plane flies. It stays on this Pi only: never on GitHub, never in updates.</div>
@@ -1021,9 +1023,15 @@ async function team(t){t=(t||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(t)){
   show('tmo','Waiting for the jumbotron to switch… '+(30-2*i-2)+' s');}
  show('tmo','The jumbotron has not confirmed after 30 seconds. Restart it under The Pi, then try again.');}
 async function sup(k){const f=document.getElementById('s_'+k).files[0];if(!f){show('su','Pick the MP3 file first.');return;}show('su','Sending '+f.name+'…');try{const r=await fetch('/hub/sound?slot='+k,{method:'POST',body:f});if(r.ok){show('su','Saved '+f.name+'. Restarting the screen…');fetch('/cmd/reload',{method:'POST'}).catch(()=>{});}else show('su','Did not work: '+await r.text())}catch(e){show('su','No answer from the jumbotron.')}}
-let LTT=0;function ltShow(j){$('lm').textContent=(j.msg||'')+(j.on===false?' The lights are switched OFF.':'');$('ln').textContent=j.total||'?';clearTimeout(LTT);if(j.busy)LTT=setTimeout(ltGet,2000);}
+let LTT=0;function ltShow(j){$('lm').textContent=(j.msg||'')+(j.on===false?' The lights are switched OFF.':'');$('ln').textContent=j.total||'?';$('on1').textContent='Orange '+(j.orange||'?')+' and Blue '+(j.blue||'?');clearTimeout(LTT);if(j.busy)LTT=setTimeout(ltGet,2000);}
 async function ltGet(){try{ltShow(await (await fetch('/admin/lights',{cache:'no-store'})).json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}ltGet();
-async function lt(c){try{const r=await fetch('/lights/'+c,{method:'POST'});if(!r.ok)throw 0;ltShow(await r.json());}catch(e){$('lm').textContent='No answer from the jumbotron.';}}
+async function lt(c){try{const r=await fetch('/lights/'+c,{method:'POST'});if(!r.ok)throw 0;const j=await r.json();ltShow(j);ltSaid(c,j);}catch(e){$('lm').textContent='No answer from the jumbotron.';ltSaid(c,null);}}
+const LTN={t_colors:'Color test',t_ends:'Show first and last',t_rows:'Show the rows',t_chase:'Run around the box',horn:'Goal lights',stop:'Stop the test',on:'Lights on',off:'Lights off',more:'Moved the red light 1 later',fewer:'Moved the red light 1 back',setup:'Set up the lights',orange1:'Orange 1 (saved)',orange2:'Orange 2 (saved)',orange3:'Orange 3 (saved)',orange4:'Orange 4 (saved)',orange5:'Orange 5 (saved)',blue1:'Blue 1 (saved)',blue2:'Blue 2 (saved)',blue3:'Blue 3 (saved)',blue4:'Blue 4 (saved)',blue5:'Blue 5 (saved)',t_both:'See both together'};
+// every click gets a clear answer, in a bar that stays in view at the bottom of the page
+function ltSaid(c,j){let b=$('ltbar');if(!b){b=document.createElement('div');b.id='ltbar';b.style.cssText='position:fixed;left:0;right:0;bottom:0;padding:14px 18px;font:700 18px Arial,Helvetica,sans-serif;color:#fff;text-align:center;z-index:9';document.body.appendChild(b);}
+ const off=j&&j.on===false&&!/^t_/.test(j.fx||'')&&c!=='off';b.style.background=!j?'#a32020':off?'#8a5a00':'#1b7a38';
+ b.textContent=!j?'✖ The jumbotron did not answer. Nothing was sent.':'✔ The Pi got it at '+new Date().toLocaleTimeString()+': '+(LTN[c]||c)+(off?'. But the lights are switched OFF, so click Lights on.':'');
+ b.style.display='block';clearTimeout(b.t);b.t=setTimeout(()=>b.style.display='none',9000);}
 async function cmd(c){show('c1','Sent.');try{const r=await fetch('/cmd/'+c,{method:'POST'});show('c1',r.ok?'Done: the jumbotron does it within 3 seconds.':'Did not work.')}catch(e){show('c1','No answer.')}}
 // the page reloads itself as soon as the jumbotron has restarted into a new version, so the new buttons always show
 const PV='__BOOT__';async function verWatch(){try{const j=await (await fetch('/info',{cache:'no-store'})).json();if(j.version&&(j.boot||'')!==PV){const r=await fetch('/',{cache:'no-store'});if(r.ok){location.reload();return;}}}catch(e){}setTimeout(verWatch,4000);}setTimeout(verWatch,4000);
@@ -1279,10 +1287,12 @@ class H(http.server.SimpleHTTPRequestHandler):
             if c == 'setup':
                 if not LIGHTS['busy']:
                     LIGHTS.update(busy=True, ok=None, log='Starting'); threading.Thread(target=lights_setup, daemon=True).start()
-            elif c in ('t_colors', 't_ends', 't_rows', 't_chase', 'horn', 'pp', 'opp'): LEDS.set_fx(c)
+            elif c in ('t_colors', 't_ends', 't_rows', 't_chase', 't_both', 'horn', 'pp', 'opp'): LEDS.set_fx(c)
             elif c in ('more', 'fewer'): LEDS.total(1 if c == 'more' else -1); LEDS.set_fx('t_ends')
             elif c == 'stop': LEDS.stop_test()
             elif c in ('on', 'off'): LEDS.switch(c == 'on')
+            elif re.fullmatch(r'orange[1-5]', c): LEDS.orange(int(c[-1]))
+            elif re.fullmatch(r'blue[1-5]', c): LEDS.blue(int(c[-1]))
             elif c == 'check': return self.send_bytes(json.dumps({'msg': lights_check()}), 'application/json')
             elif c == 'blink': return self.send_bytes(json.dumps({'msg': lights_blink()}), 'application/json')
             else: return self.send_bytes('no', 'text/plain', 404)
