@@ -1039,6 +1039,54 @@ def nice_address():
     except Exception: host = ''
     return ('http://%s.local:8765' % host) if host else ''
 LOGIN_FAILS = {'n': 0, 'until': 0}
+# ---- the screen lock: off unless he turns it on. The number code is kept hashed, on the Pi only, outside the update folder
+LOCK_FILE = os.path.join(os.path.expanduser('~'), '.jumbotron-lock.json')
+LOCK_FAILS = {'n': 0, 'until': 0}
+def _lock():
+    try: return json.load(open(LOCK_FILE))
+    except Exception: return {}
+def _save_lock(a):
+    t = LOCK_FILE + '.tmp'
+    with open(t, 'w') as f: json.dump(a, f)
+    os.chmod(t, 0o600); os.replace(t, LOCK_FILE)
+def lock_state(**k):
+    a = _lock(); k.update(on=bool(a.get('on') and a.get('hash')), set=bool(a.get('hash'))); return k
+def lock_try(code):     # '' when the code is right, otherwise what to tell him
+    a = _lock()
+    if time.time() < LOCK_FAILS['until']: return 'Too many wrong tries. Wait a minute.'
+    if a.get('hash') and hmac.compare_digest(_hash(code, a['salt']), a['hash']): LOCK_FAILS['n'] = 0; return ''
+    LOCK_FAILS['n'] += 1
+    if LOCK_FAILS['n'] >= 5: LOCK_FAILS['n'] = 0; LOCK_FAILS['until'] = time.time() + 60; return 'Too many wrong tries. Wait a minute.'
+    return 'Wrong code'
+def lock_do(what, f):
+    a = _lock(); code = str(f.get('code') or '')
+    if what == 'on':
+        if not a.get('hash'): return lock_state(err='Make a lock code first.')
+        a['on'] = True; _save_lock(a); return lock_state()
+    if what == 'off':
+        e = lock_try(code)
+        if e: return lock_state(err=e)
+        a['on'] = False; _save_lock(a); return lock_state()
+    if what == 'new':      # made on the jumbotron itself: the first code is free, changing it needs the old one
+        if not (code.isascii() and code.isdigit() and 4 <= len(code) <= 8): return lock_state(err='Use 4 to 8 numbers.')
+        if a.get('hash'):
+            e = lock_try(str(f.get('old') or ''))
+            if e: return lock_state(err=e)
+        salt = secrets.token_hex(16); _save_lock({'salt': salt, 'hash': _hash(code, salt), 'on': bool(a.get('on'))})
+        return lock_state(ok='Lock code saved.')
+    if what == 'check':
+        e = lock_try(code); return lock_state(err=e) if e else lock_state()
+    if what == 'code':     # from the control page: needs that page's own access code, for when the lock code is forgotten
+        h = _auth()
+        if time.time() < LOGIN_FAILS['until']: return lock_state(err='Too many wrong tries. Wait a minute.')
+        if not h.get('hash') or not hmac.compare_digest(_hash(str(f.get('access') or ''), h['salt']), h['hash']):
+            LOGIN_FAILS['n'] += 1
+            if LOGIN_FAILS['n'] >= 5: LOGIN_FAILS['n'] = 0; LOGIN_FAILS['until'] = time.time() + 60
+            return lock_state(err='That is not the access code you sign in to this page with.')
+        LOGIN_FAILS['n'] = 0
+        if not (code.isascii() and code.isdigit() and 4 <= len(code) <= 8): return lock_state(err='Use 4 to 8 numbers.')
+        salt = secrets.token_hex(16); _save_lock({'salt': salt, 'hash': _hash(code, salt), 'on': bool(a.get('on'))}); LOCK_FAILS.update(n=0, until=0)
+        return lock_state(ok='Lock code saved.')
 
 HUB_LOGIN = """<!DOCTYPE html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><meta charset=utf-8><title>Jumbotron</title>
 <style>body{font-family:Arial,sans-serif;background:#021d47;color:#fff;margin:0;padding:30px;max-width:460px}h1{font-size:28px}
@@ -1060,6 +1108,12 @@ a{color:#ffd08a}.s{font-size:15px;color:#8fa3c9}</style></head><body>
 <div class=sec><h2>On the screen</h2><button onclick="cmd('test')">▶ Test game</button><button class=b2 onclick="cmd('stop')">■ Stop</button><button onclick="cmd('win')">Win screen</button><button onclick="cmd('credits')">★ Credits</button>
 <button onclick="cmd('kosel')">Show the Kosel (EarthCam)</button><button onclick="cmd('planes')">✈ Show the planes</button>
 <button class=b2 onclick="cmd('night_on')">☾ Night mode on</button><button class=b2 onclick="cmd('night_off')">☀ Night mode off</button><div class=o id=c1></div></div>
+<div class=sec><h2>Screen lock</h2><div class=o id=lk style="margin:0 0 10px">Checking…</div>
+<div id=lk1><button onclick="lock('on')">🔒 Lock the screen</button></div>
+<div id=lk2 style="display:none"><input type=password inputmode=numeric id=lkc placeholder="Lock code" autocomplete=off style="font-size:20px;padding:10px;border-radius:8px;border:0;width:160px"> <button onclick="lock('off',{code:$('lkc').value})">Unlock</button></div>
+<div class=s style="margin-top:8px">While it's locked, touching the jumbotron does nothing without the code. Games and Shabbos still switch the screen by themselves, and this page still works.</div>
+<div class=s style="margin-top:14px"><b id=lkt>Make a lock code</b> (4 to 8 numbers)</div>
+<input type=password inputmode=numeric id=lkn placeholder="New lock code" autocomplete=off style="font-size:20px;padding:10px;border-radius:8px;border:0;width:170px;margin:4px 6px 4px 0"><input type=password id=lka placeholder="This page's access code" autocomplete=off style="font-size:20px;padding:10px;border-radius:8px;border:0;width:240px;margin:4px 6px 4px 0"><button class=b2 onclick="lock('code',{code:$('lkn').value,access:$('lka').value})">Save lock code</button><div class=o id=lkm></div></div>
 <div class=sec><h2>Shabbos</h2><div class=o id=sh style="margin:0 0 10px">Checking…</div>
 <div class=s>The Kosel opens by itself at candle lighting and closes when Shabbos ends. An Islanders game still takes over 1 hour before it starts.</div>
 <div class=s style="margin-top:12px"><b>Shabbos ends at</b></div><button id=sh72 onclick="shab('72')">72 minutes</button><button id=shst onclick="shab('stars')">3 stars</button>
@@ -1127,6 +1181,9 @@ function ltSaid(c,j){let b=$('ltbar');if(!b){b=document.createElement('div');b.i
  const off=j&&j.on===false&&!/^t_/.test(j.fx||'')&&c!=='off';b.style.background=!j?'#a32020':off?'#8a5a00':'#1b7a38';
  b.textContent=!j?'✖ The jumbotron did not answer. Nothing was sent.':'✔ The Pi got it at '+new Date().toLocaleTimeString()+': '+(LTN[c]||c)+(off?'. But the lights are switched OFF, so click Lights on.':'');
  b.style.display='block';clearTimeout(b.t);b.t=setTimeout(()=>b.style.display='none',9000);}
+async function lock(k,b){try{const r=await fetch('/lock'+(k?'/'+k:''),k?{method:'POST',body:JSON.stringify(b||{})}:{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();
+ $('lk').textContent=!j.set?'No lock code yet. Make one below, or tap Lock on the jumbotron.':j.on?'🔒 The screen is LOCKED.':'The screen is not locked.';$('lk1').style.display=j.set&&!j.on?'':'none';$('lk2').style.display=j.on?'':'none';$('lkt').textContent=j.set?'Change the lock code':'Make a lock code';
+ if(k){$('lkm').textContent=j.err||j.ok||'';if(!j.err)for(const i of ['lkc','lkn','lka'])$(i).value='';}}catch(e){$('lk').textContent='No answer from the jumbotron.';}}setTimeout(lock,0);
 function shShow(j){const t=x=>new Date(x*1000).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}),d=new Date(j.s*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'long',month:'long',day:'numeric'});
  $('sh').textContent=d+'\\nCandle lighting: '+t(j.s)+'\\nShabbos ends: '+t(j.stars)+' (3 stars) or '+t(j.r72)+' (72 minutes)\\nUsing now: '+t(j.e)+(j.on?'':'\\nThe Kosel will NOT open by itself.');
  for(const [i,on] of [['sh72',j.end==='72'],['shst',j.end!=='72'],['shon',j.on],['shoff',!j.on]])$(i).style.background=on?'#f47a2a':'#0a5aa8';}
@@ -1185,8 +1242,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                 if not self.authed():
                     if p.path in ('/update', '/check', '/track') or self.headers.get('Sec-Fetch-Dest') == 'document' or 'text/html' in (self.headers.get('Accept') or ''): return self.redirect('/')
                     return self.send_bytes('Sign in first: open the control page.', 'text/plain', 401)
-            if p.path == '/auth/reset' and self.local_only():
-                _save_auth({}); return self.send_bytes(json.dumps({'ok': True}), 'application/json')
+            if p.path == '/lock': return self.send_bytes(json.dumps(lock_state()), 'application/json')
             if p.path == '/update':
                 return self.send_bytes(UPDATE_PAGE.replace('__V__', version()), 'text/html; charset=utf-8')
             if p.path == '/admin':
@@ -1377,6 +1433,11 @@ class H(http.server.SimpleHTTPRequestHandler):
             tok = secrets.token_hex(24); a.setdefault('tokens', []).append(tok); a['tokens'] = a['tokens'][-20:]; _save_auth(a)
             return self.redirect('/', 'jt=%s; Max-Age=31536000; Path=/; HttpOnly; SameSite=Strict' % tok)
         if path == '/auth/reset' and self.local_only():
+            if _lock().get('hash'):
+                try: code = str(json.loads(self.rfile.read(min(int(self.headers.get('Content-Length') or 0), 2000)) or b'{}').get('code') or '')
+                except Exception: code = ''
+                e = lock_try(code)
+                if e: return self.send_bytes(json.dumps({'err': e}), 'application/json')
             _save_auth({}); return self.send_bytes(json.dumps({'ok': True}), 'application/json')
         if not self.authed():
             return self.send_bytes('Sign in first: open the control page.', 'text/plain', 401)
@@ -1477,6 +1538,10 @@ class H(http.server.SimpleHTTPRequestHandler):
             with open(os.path.join(HERE, 'sounds', 'names.json'), 'w') as f: json.dump(names, f)
             keep_sounds()
             return self.send_bytes('ok', 'text/plain')
+        if path in ('/lock/on', '/lock/off', '/lock/code', '/lock/new', '/lock/check'):
+            try: f = json.loads(self.rfile.read(min(int(self.headers.get('Content-Length') or 0), 2000)) or b'{}')
+            except Exception: f = {}
+            return self.send_bytes(json.dumps(lock_do(path[6:], f if isinstance(f, dict) else {})), 'application/json')
         if path.startswith('/shabbos/'):
             k = path[9:]
             if k in ('on', 'off'): shabbos_set(on=k == 'on')

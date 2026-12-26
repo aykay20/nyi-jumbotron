@@ -1385,10 +1385,40 @@ function resetState(){clearScenes();Object.assign(S,{mode:'boot',game:null,sched
 function startTest(){if(TEST)return;try{ac();}catch(e){}resetState();TEST=performance.now();TEST_T0=Date.now();S.introFor=null;S.introPer=null;S.hypeFor=null;S.lastIntKey=null;S.testWinShown=false;S.testVizShown=false;S.gen++;poll(S.gen);loadInfo(true);}
 function silence(){try{if(window.stopFx)stopFx();}catch(e){}try{if(typeof AC!=='undefined'&&AC)AC.suspend();}catch(e){}}
 function stopTest(){TEST=null;resetState();S.gen++;if(DEMO){silence();return;}setTimeout(()=>poll(S.gen),50);}
-function onKey(e){if(e.ctrlKey||e.altKey)return;if(e.key=='Escape'&&FALERT){faClear();return;}if(e.key=='Escape'&&CRED){closeCredits();return;}if(e.key=='Escape'&&PAGE){closePage();return;}if(e.key=='Escape'&&MENU){closeMenu();return;}if((e.key=='c'||e.key=='C')&&!TEST){runCheck();return;}if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
+function onKey(e){if(e.ctrlKey||e.altKey||LK)return;if(e.key=='Escape'&&FALERT){faClear();return;}if(e.key=='Escape'&&CRED){closeCredits();return;}if(e.key=='Escape'&&PAGE){closePage();return;}if(e.key=='Escape'&&MENU){closeMenu();return;}if((e.key=='c'||e.key=='C')&&!TEST){runCheck();return;}if((e.key=='r'||e.key=='R')&&!TEST){const id=lastGameId();if(id)recap(id);}
  if(e.key=='Escape'&&!TEST)clearScenes();if(e.key=='u'||e.key=='U')S.showIp=performance.now();if(e.key=='w'||e.key=='W'){try{ac();}catch(er){}S.preview=performance.now();playWinVideo();}
  if(e.key=='t'||e.key=='T')startTest();if(e.key=='Escape'&&TEST)stopTest();}
 window.addEventListener('keydown',onKey);
+// ---- the screen lock: off unless he turns it on. While it's on, one clear sheet lies over everything (planes and Kosel too) and takes every touch and key;
+// a tap shows an Unlock button, and that opens the number pad. Games, Shabbos and the planes still switch the screen by themselves
+let LK=null,LKPAD=null,lkSaw=0;const lkPost=(p,b)=>fetch(p,{method:'POST',body:JSON.stringify(b||{})}).then(r=>r.json());
+function lkBtn(p,t,fn,css){const b=document.createElement('button');b.textContent=t;b.style.cssText='font:900 30px BS,sans-serif;color:#fff;background:#0a5aa8;border:0;border-radius:12px;'+(css||'');b.onclick=e=>{e.stopPropagation();fn();};p.appendChild(b);return b;}
+function lkSet(on){lkSaw=Date.now();try{localStorage.setItem('jt.lock',on?'1':'');}catch(e){}
+ if(!on){if(LK){LK.remove();LK=null;LKPAD=null;}return;}if(LK)return;closeMenu();closePage();if(typeof koHide==='function')koHide();
+ LK=document.createElement('div');LK.id='lock';LK.style.cssText='position:fixed;inset:0;z-index:60;touch-action:none;font-family:BS,sans-serif;color:#fff';
+ for(const t of ['pointerdown','pointerup','pointermove','touchstart','click','contextmenu','wheel'])LK.addEventListener(t,e=>{e.stopPropagation();if(t==='contextmenu')e.preventDefault();});
+ let tm=0;LK.addEventListener('click',()=>{if(LKPAD)return;const fa=FALERT&&document.getElementById('falert');if(fa)faClear();
+  let b=LK.querySelector('.lkb');if(!b){b=lkBtn(LK,'🔒 LOCKED · TAP TO UNLOCK',()=>{b.remove();lkPad('ENTER THE CODE TO UNLOCK',c=>lkPost('/lock/off',{code:c}).then(j=>{if(!j.err)lkSet(false);return j.err;}));},'position:absolute;left:50%;bottom:34px;transform:translateX(-50%);padding:18px 34px;background:#f47a2a;white-space:nowrap');b.className='lkb';}
+  clearTimeout(tm);tm=setTimeout(()=>b.remove(),5000);});
+ document.body.appendChild(LK);try{document.activeElement&&document.activeElement.blur();window.focus();}catch(e){}}
+// number pad. go(code) gives back a message when the code is wrong
+function lkPad(title,go){const host=LK||document.body;lkPadOff();const P=LKPAD=document.createElement('div');P.style.cssText='position:fixed;inset:0;z-index:61;background:rgba(0,8,22,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-family:BS,sans-serif;color:#fff';P.onclick=P.onpointerdown=e=>e.stopPropagation();
+ let v='',busy=false;const h=document.createElement('div');h.textContent=title;h.style.cssText='font:900 28px BS,sans-serif;letter-spacing:3px;color:#f47a2a';const d=document.createElement('div');d.style.cssText='font:900 40px BS,sans-serif;letter-spacing:12px;height:48px';P.append(h,d);
+ const idle=()=>{clearTimeout(P.t);P.t=setTimeout(lkPadOff,20000);},draw=m=>{d.textContent=m||'●'.repeat(v.length)||'– – – –';d.style.letterSpacing=m?'1px':'12px';d.style.fontSize=m?'28px':'40px';d.style.color=m?'#ff9a8a':'#fff';idle();};
+ const g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:repeat(3,130px);gap:12px';P.appendChild(g);
+ P.key=k=>{if(busy)return;if(k==='Escape'){lkPadOff();return;}if(k==='Backspace')v=v.slice(0,-1);else if(/^[0-9]$/.test(k)){if(v.length<8)v+=k;}else if(k==='Enter'){if(!v)return;busy=true;const c=v;v='';Promise.resolve(go(c)).then(m=>{busy=false;if(LKPAD!==P)return;if(m)draw(m);else lkPadOff();}).catch(()=>{busy=false;draw('NO ANSWER. TRY AGAIN.');});return;}else return;draw();};
+ for(const n of ['1','2','3','4','5','6','7','8','9','⌫','0','OK'])lkBtn(g,n,()=>P.key(n==='OK'?'Enter':n==='⌫'?'Backspace':n),'height:78px;'+(n==='OK'?'background:#2e7d46':n==='⌫'?'background:#3a4556':''));
+ lkBtn(P,'Cancel',lkPadOff,'padding:12px 34px;font-size:24px;background:#3a4556');host.appendChild(P);draw();}
+function lkPadOff(){if(LKPAD){clearTimeout(LKPAD.t);LKPAD.remove();LKPAD=null;}}
+function lkMsg(t){const m=document.createElement('div');m.textContent=t;m.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:61;background:#f47a2a;color:#0b1730;font:900 32px BS,sans-serif;padding:26px 36px;border-radius:14px;text-align:center;max-width:760px';document.body.appendChild(m);setTimeout(()=>m.remove(),3500);}
+// make a code on the jumbotron: type it twice. The first time, Lock asks for it; later it's under More, and needs the old code
+function lkNew(old,then){lkPad('MAKE A CODE: 4 TO 8 NUMBERS',c=>{if(c.length<4)return 'USE 4 TO 8 NUMBERS';lkPad('TYPE THE SAME CODE AGAIN',d=>{if(d!==c){lkNew(old,then);lkMsg("The two codes didn't match. Start again.");return;}
+ return lkPost('/lock/new',{code:c,old}).then(j=>{if(!j.err)then();return j.err;});});});}
+function lkChange(){fetch('/lock',{cache:'no-store'}).then(r=>r.json()).then(j=>{const fin=()=>lkMsg('Lock code saved.');if(!j.set)lkNew('',fin);else lkPad('ENTER YOUR OLD LOCK CODE',c=>lkPost('/lock/check',{code:c}).then(k=>{if(k.err)return k.err;lkNew(c,fin);}));}).catch(()=>lkMsg('No answer. Try again.'));}
+function lkOn(){lkPost('/lock/on').then(j=>{if(j.on)lkSet(true);else if(j.set===false)lkNew('',lkOn);else lkMsg(j.err||'It did not lock. Try again.');}).catch(()=>lkMsg('It did not lock. Try again.'));}
+window.addEventListener('keydown',e=>{if(!LK&&!LKPAD)return;e.preventDefault();e.stopImmediatePropagation();if(LKPAD&&!e.ctrlKey&&!e.altKey)LKPAD.key(e.key);},true);
+function lkPoll(){if(DEMO)return;const t0=Date.now();fetch('/lock',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(lkSaw<=t0&&typeof j.on==='boolean')lkSet(j.on);}).catch(()=>{}).then(()=>setTimeout(lkPoll,3000));}
+setTimeout(()=>{try{if(!DEMO&&localStorage.getItem('jt.lock'))lkSet(true);}catch(e){}lkPoll();},0);
 // keys pressed while the plane screen is showing are passed up from the tracker
 window.addEventListener('message',e=>{if(!FT||e.source!==FT.contentWindow||typeof e.data!=='string')return;if(e.data.startsWith('ft:key:'))onKey({key:e.data.slice(7)});if(e.data.startsWith('ft:open:'))openPage(e.data.slice(8));if(e.data==='ft:night:on')setNight(true);if(e.data==='ft:night:off')setNight(false);});
 let PAGE=null;function closePage(){if(PAGE){PAGE.remove();PAGE=null;}}
@@ -1511,11 +1541,12 @@ const STATS_ITEMS=()=>[['Next game',()=>showCard('m-next',12,nextCard)],['Last g
  ['Three stars',()=>{ensureStars();showCard('m-stars',16,threeStarsCard);}],
  ['Shot map',async()=>{if(!(S.pbp&&['live','int','final'].includes(S.mode)))await loadLastPbp();showCard('m-shots',14,shotMapCard);}],
  ['Player leaders',()=>showCard('m-lead',12,leadersCard,()=>loadInfo(true))]];
-const MORE_ITEMS=()=>[[TEST?'Stop test game':'Test game',()=>{TEST?stopTest():startTest();}],['★ Credits',()=>showCredits()],
- ['Reset control code',()=>{fetch('/auth/reset',{method:'POST'}).then(()=>showCard('m-reset',7,t=>waitCard(t,'CONTROL CODE RESET','MAKE A NEW ONE ON YOUR PHONE OR COMPUTER'))).catch(()=>{});}]];
+const MORE_ITEMS=()=>[[TEST?'Stop test game':'Test game',()=>{TEST?stopTest():startTest();}],['★ Credits',()=>showCredits()],...(DEMO?[]:[['Lock code',lkChange]]),
+ ['Reset control code',()=>{const done=()=>showCard('m-reset',7,t=>waitCard(t,'CONTROL CODE RESET','MAKE A NEW ONE ON YOUR PHONE OR COMPUTER')),go=c=>lkPost('/auth/reset',{code:c}).then(j=>{if(j.ok)done();return j.err;});
+  fetch('/lock',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(j.set)lkPad('ENTER YOUR LOCK CODE',go);else go('');}).catch(()=>{});}]];
 const MENU_ITEMS=()=>[A_SCORES,A_STAND,['Game stats ▸',STATS_ITEMS],
  ...(['next','final'].includes(S.mode)&&!TEST?[['✈ Planes',()=>{FT_OFF=0;}],['Kosel',()=>koOpen()]]:[]),
- [NIGHT?'☀ Night mode off':'☾ Night mode',()=>setNight(!NIGHT)],['More ▸',MORE_ITEMS]];
+ [NIGHT?'☀ Night mode off':'☾ Night mode',()=>setNight(!NIGHT)],...(DEMO?[]:[['🔒 Lock',lkOn]]),['More ▸',MORE_ITEMS]];
 function showCard(name,dur,fn,before){try{before&&before();}catch(e){}clearScenes();FT_OFF=Date.now()+Math.max(dur*1000+3000,60000);play(name,dur,fn);}
 function closeMenu(){if(MENU){MENU.remove();MENU=null;}}
 function openMenu(items,title){closeMenu();if(PAGE)return;MENU=document.createElement('div');MENU.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:15;background:rgba(0,8,22,.94);border-top:5px solid #f47a2a;padding:14px 12px 16px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;font-family:BS,sans-serif;transform:translateY(100%);transition:transform .25s';
@@ -1561,7 +1592,7 @@ function ftWanted(){if(DEMO||TEST||S.scene||S.queue.length||(S.preview&&performa
 function ftTick(){const on=ftWanted();
  if(on&&!FT){FT=document.createElement('iframe');FT.src='tracker/index.html?v='+encodeURIComponent(MYVER||Date.now());FT.allow='autoplay';FT.setAttribute('frameborder','0');FT.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:5;background:#000';document.body.appendChild(FT);}
  if(FT)FT.style.display=on?'block':'none';return on;}
-window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}if(FT&&e.source===FT.contentWindow&&e.data==='ft:kosel')koOpen();});
+window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:lock')lkOn();if(!LK&&FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:kosel')koOpen();});
 // ---- the Kosel, live: the Western Wall Heritage Foundation's own player, the same one that is on each of its three camera pages (thekotel.org).
 // Opens when it's tapped, or by itself for Shabbos, then stays on. An Islanders game takes the screen 1 hour before it starts, and the
 // Kosel comes back 20 minutes after it ends, for up to 30 hours after the tap ----
@@ -1619,7 +1650,7 @@ function koShow(){if(koBar){koHide();return;}koBar=document.createElement('div')
  const row=t=>{const r=document.createElement('div');r.style.cssText='display:flex;gap:10px;justify-content:center;align-items:center;margin-top:8px';const l=document.createElement('div');l.textContent=t;l.style.cssText='font:800 16px BS,sans-serif;letter-spacing:2px;color:#f7a35c;width:92px;text-align:right;margin-right:4px';r.appendChild(l);koBar.appendChild(r);return r;};
  const a=row('VIEW');KO_CAMS.forEach(([n],i)=>koBtn(a,n,()=>{KO_CAM=i;koSnd=false;koSave();koDraw();},i===KO_CAM?'#f47a2a':'#0a5aa8'));
  const b=row('GO TO');koBtn(b,'✈ Planes',koClose,'#2e7d46');koBtn(b,'🏒 Hockey',()=>{koClose();FT_OFF=Date.now()+10*60e3;},'#2e7d46');
- if(KO_CAMS[KO_CAM][1]==='earthcam')koBtn(b,koSnd?'Sound off':'Sound on',()=>{koSnd=!koSnd;koSound();koHide();koShow();},'#123a6b');koBtn(b,'✕ Hide these buttons',koHide,'#3a4556');
+ if(KO_CAMS[KO_CAM][1]==='earthcam')koBtn(b,koSnd?'Sound off':'Sound on',()=>{koSnd=!koSnd;koSound();koHide();koShow();},'#123a6b');koBtn(b,'🔒 Lock',lkOn,'#123a6b');koBtn(b,'✕ Hide',koHide,'#3a4556');
  KO.appendChild(koBar);koBarT=setTimeout(koHide,10000);}
 
 function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
