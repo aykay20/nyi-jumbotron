@@ -1352,6 +1352,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             if p.path == '/led':
                 lq = urllib.parse.parse_qs(p.query)
                 if LEDS and 'night' in lq: LEDS.night(lq['night'][0] == '1')
+                elif LEDS and led_late(lq.get('pg', [''])[0], lq.get('n', ['0'])[0]): pass
                 elif LEDS: 
                     num = lambda k: float(lq[k][0]) if re.fullmatch(r'-?\d{1,4}(\.\d+)?', lq.get(k, [''])[0]) else None
                     LEDS.set_fx(lq.get('fx', [''])[0], lq.get('c', [''])[0], lq.get('then', [None])[0], num('pos'), num('cd'), lq.get('team', [None])[0])
@@ -1359,6 +1360,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             if p.path == '/mode':
                 mq = urllib.parse.parse_qs(p.query)
                 STATE['mode'] = mq.get('m', ['?'])[0]; STATE['mode_at'] = time.time()
+                if STATE['mode'] in ('live', 'int'): STATE['game_at'] = time.time()
                 if mq.get('team'): STATE['team'] = ''.join(c for c in mq['team'][0] if c.isalpha())[:3].upper(); STATE['team_at'] = time.time()
                 return self.send_bytes('ok', 'text/plain')
             if p.path.startswith('/nhl/'):
@@ -1650,10 +1652,19 @@ def restart_helper():
     try: sys.stdout.flush(); os.execv(sys.executable, [sys.executable, os.path.join(HERE, 'jumbotron_server.py')])
     except Exception: os._exit(0)
 def game_on():
-    return STATE['mode'] in ('live', 'int', 'pre') and time.time() - STATE['mode_at'] < 120
+    # also true for 15 minutes after the final horn, so an update never cuts off the win video and song
+    if STATE['mode'] in ('live', 'int', 'pre'): return time.time() - STATE['mode_at'] < 120
+    return time.time() - STATE.get('game_at', 0) < 900
+_ledn = {'pg': '', 'n': 0}; _ledl = threading.Lock()
+def led_late(pg, n):
+    """True when a newer light order from the same screen already came in."""
+    if not pg or not n.isdigit(): return False
+    with _ledl:
+        if pg == _ledn['pg'] and int(n) <= _ledn['n']: return True
+        _ledn['pg'] = pg; _ledn['n'] = int(n); return False
 def github_update():
     """Installs whatever version is on GitHub if it differs from ours. Returns (installed, words for the control page)."""
-    if game_on(): return False, 'A game is on, so nothing was installed. It will update by itself after the game.'
+    if game_on(): return False, 'A game is on or just ended, so nothing was installed. It will update by itself about 15 minutes after the game.'
     if not UPD['lock'].acquire(blocking=False): return False, 'It is already updating. Give it a minute.'
     try:
         name = repo_name()

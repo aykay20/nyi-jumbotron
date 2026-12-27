@@ -838,7 +838,10 @@ function situation(pbp,G){const plays=pbp.plays||[];let sc=null,sci=-1;for(let i
    G.pen={kind:adv===TEAM?'POWER PLAY':'PENALTY KILL',adv,team:pen,num:r.sweaterNumber!=null?String(r.sweaterNumber):'',first:up(nm(r.firstName)),last:up(nm(r.lastName))||pen,
     pos:{C:'CENTER',L:'LEFT WING',R:'RIGHT WING',D:'DEFENSE',G:'GOALIE'}[r.positionCode]||'',infr:up(String(d.descKey||'PENALTY').replace(/-/g,' ')),mins:dur,
     at:ORD((p.periodDescriptor&&p.periodDescriptor.number)||1)+'  ·  '+nm(p.timeInPeriod),pct:'',pctLbl:'',img:r.headshot?img(r.headshot):null};
-   G.run=run;break;}}}
+   G.run=run;break;}}
+ // Dec 26: a goal ends a 2-minute power play, but the NHL keeps the old man count until the next faceoff
+ if(G.pen&&Math.abs(as-hs)===1&&G.pen.mins===2){for(let i=plays.length-1;i>=0;i--){const q=plays[i];if(q.typeDescKey==='faceoff'||q.typeDescKey==='penalty')break;
+  if(q.typeDescKey==='goal'){if(teamOf(pbp,(q.details||{}).eventOwnerTeamId)===G.pen.adv){G.pen=null;G.run=null;}break;}}}}
 function usePbp(pbp,G,seed){S.pbp=pbp;(pbp.rosterSpots||[]).forEach(r=>{S.roster[r.playerId]=r;});
  {const pl=pbp.plays||[];const lst=pl[pl.length-1];if(lst&&lst.typeDescKey==='stoppage'){const d=lst.details||{};const why=String(d.reason||'')+' '+String(d.secondaryReason||'');
   if(/tv/i.test(why)&&lst.eventId!==S.tvSeen){const first=seed;S.tvSeen=lst.eventId;if(!first){loadInfo(true);const sc0=[G.away.score,G.home.score];play('tv-card',4,t=>cardScene('TV TIMEOUT','A LOOK AROUND THE NHL',sc0,t));play('tv-stats',9,t=>gameStatsCard(t));play('tv-scores',9,t=>scoresCard(t));play('tv-stand',9,t=>standingsCard(t));}}}}
@@ -954,11 +957,18 @@ function lastGameId(){if(S.doneId)return S.doneId;const g=((S.sched&&S.sched.gam
 // ===== VERSION 4: boot screen, game day, leaders, standings, scores, game stats, TV timeouts, sounds, LEDs =====
 const BASE=DEMO?'../':'';
 // ---- LED hooks (the light strips answer once they are wired; until then the helper ignores these) ----
-let LEDFX='';function led(fx){if(DEMO||fx===LEDFX)return;LEDFX=fx;fetch('/led?fx='+fx).catch(()=>{});}
+let HORNAT=0;function ledHorn(){HORNAT=Date.now();LEDFX='';led('horn');}
+// the horn is over when its sound stops. If the sound never started, the lights still go for 12 seconds.
+function hornDone(){const s=(Date.now()-HORNAT)/1000;if(s<2)return false;if(!horn.paused&&!horn.ended)return s>60;return horn.currentTime>0||s>12;}
+// what the lights show when nothing special is going on
+function quietFx(){const G=S.game;if(S.mode!=='live'||!G)return 'idle';return G.en?'en':lateClose(G)?'last':G.pen?(G.pen.adv===TEAM?'pp':'pk'):'idle';}
+let LEDFX='';function led(fx){if(DEMO||fx===LEDFX)return;LEDFX=fx;fetch('/led?fx='+fx+ledN()).catch(()=>{});}
+// every order to the lights carries a number, so one that arrives late can't undo a newer one
+const LPG=Math.random().toString(36).slice(2,8);let LNO=0;function ledN(){return '&pg='+LPG+'&n='+(++LNO);}
 // a one-time effect (penalty sweep, fight): plays to its end, then the lights go to 'then'
-function ledOnce(fx,then){if(DEMO)return;LEDFX=then||'';fetch('/led?fx='+fx+(then?'&then='+then:'')).catch(()=>{});}
+function ledOnce(fx,then){if(DEMO)return;LEDFX=then||'';fetch('/led?fx='+fx+(then?'&then='+then:'')+ledN()).catch(()=>{});}
 // the other team scores: their own colors
-function ledOpp(ab){if(DEMO)return;LEDFX='';fetch('/led?fx=opp&then=idle&team='+(/^[A-Z]{3}$/.test(ab||'')?ab:'')).catch(()=>{});}
+function ledOpp(ab){if(DEMO)return;LEDFX='';fetch('/led?fx=opp&then=idle&team='+(/^[A-Z]{3}$/.test(ab||'')?ab:'')+ledN()).catch(()=>{});}
 // the lights follow the song: tell them where it is, and how long until the countdown hits zero (null = no countdown)
 let LSYNC=null;function ledSong(a,zeroAt){if(DEMO)return;ledSongOff(true);const tell=()=>{if(a.paused||a.ended||a.seeking||a.readyState<3)return;const z=zeroAt();fetch('/led?fx=song&pos='+a.currentTime.toFixed(3)+(z!=null?'&cd='+z.toFixed(3):'')).catch(()=>{});};
  a.addEventListener('playing',()=>setTimeout(tell,120));a.addEventListener('seeked',()=>setTimeout(tell,120));LSYNC=setInterval(tell,3000);}
@@ -1236,7 +1246,7 @@ function playGoal3(dur){const sc={name:'celebrate',dur};
 
 // ---- scenes queued for big moments ----
 function play(name,dur,fn,onStart){S.queue.push({name,dur,fn,onStart});}
-function nyiGoal(info,gl){play('goal',4.2,t=>goalFull(t,TEAM),()=>{led('horn');try{ac();clearInterval(hornTimer);horn.volume=1;horn.currentTime=0;horn.play().catch(e=>noteProblem('goal horn did not play: '+(e&&e.name||e)));}catch(e){}});
+function nyiGoal(info,gl){play('goal',4.2,t=>goalFull(t,TEAM),()=>{ledHorn();try{ac();clearInterval(hornTimer);horn.volume=1;horn.currentTime=0;horn.play().catch(e=>noteProblem('goal horn did not play: '+(e&&e.name||e)));}catch(e){}});
  play('scorer',12,t=>scorerCard(t,info));
  {const gv=nextGoalVid();if(gv[0]==='media/logo_loop.mp4')playGoal3(gv[1]);else playFileScene('celebrate',gv[0],gv[1],0,gv[2]);}
  if(gl)findReplay(S.activeId,gl,Object.assign({pid:gl.playerId},info),9);}
@@ -1272,7 +1282,7 @@ async function poll(gen){if(gen===undefined)gen=S.gen;if(gen!==S.gen)return;S.la
     if(wasLive&&!TEST)setTimeout(()=>recap(game.id),5*60e3);} // the recap waits 5 minutes: clips need time to appear on NHL.com
    else{const was=S.mode;S.game=G;S.mode=['PRE','FUT'].includes(G.state)?'pre':(G.inInt?'int':'live');if(S.mode==='pre')S.next=game;
 
-    if(S.mode==='int'&&was==='live'){led('idle');sndPeriodEnd();loadInfo(true);}
+    if(S.mode==='int'&&was==='live'){if(LEDFX!=='horn')led('idle');sndPeriodEnd();loadInfo(true);}
     if(S.mode==='int'&&was==='live')intermissionReplays(game.id,(G.pd&&G.pd.number)||1);}
   }else if(done&&(Date.now()-new Date(done.startTimeUTC))<8*3600e3){
    if(S.mode!=='final'||!S.game){const day=(done.gameDate||'').slice(0,10);let game=done;try{const sc=await getJSON('score/'+day);game=(sc.games||[]).find(x=>x.id==done.id)||done;}catch(e){}
@@ -1499,7 +1509,7 @@ function soFromPbp(pbp){const out=[];for(const p of pbp.plays||[]){const pd=p.pe
 function useShootout(pbp,G,seed){const so=soFromPbp(pbp);const inSO=G.pd&&G.pd.periodType==='SO';if(!so.length&&!inSO){S.so=null;return;}
  const prev=S.so?S.so.length:0;S.so=so;if(!S.soNewAt)S.soNewAt=performance.now()/1000-5;
  if(!seed&&so.length>prev){S.soNewAt=performance.now()/1000;const a=so[so.length-1];
-  if(a.ok&&a.team===TEAM){led('horn');try{ac();hornShort(4.4);}catch(e){noteProblem('shootout horn did not play: '+(e&&e.name||e));}}else if(a.ok){ledOpp(a.team);}
+  if(a.ok&&a.team===TEAM){ledHorn();try{ac();hornShort(4.4);}catch(e){noteProblem('shootout horn did not play: '+(e&&e.name||e));}}else if(a.ok){ledOpp(a.team);}
   // Dec 20: start the win as soon as the shootout is decided, not when the NHL gets round to saying FINAL
   const w=soWinner(so,G);if(w&&w===TEAM&&S.soWinFor!==S.activeId){S.soWinFor=S.activeId;setTimeout(()=>{led('win');playWinVideo();},5000);}}}
 // who has won the shootout, or '' if it isn't decided yet: 3 shooters each, then one each until a round ends uneven
@@ -1665,7 +1675,10 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
   if(S.scene&&((now-S.sceneT0)>=S.scene.dur||S.scene.done)&&S.scene.cleanup){try{S.scene.cleanup();}catch(e){}S.scene.cleanup=null;}
   if(S.scene){const st=now-S.sceneT0;if(st<S.scene.dur&&!S.scene.done){S.scene.fn(st);if(TEST||(S.preview&&now*1000-S.preview<21000)){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T(TEST?'TEST  ·  REPLAY':'PREVIEW',W-90,27,'900 15px BS',WHITE,'center',2);}}else{S.scene=null;}}
   checkIntro();checkHype();
-  if(!S.scene&&S.mode==='live'&&S.game){led(S.game.en?'en':lateClose(S.game)?'last':S.game.pen?(S.game.pen.adv===TEAM?'pp':'pk'):'idle');}
+  // Dec 26: the goal lights last exactly as long as the goal horn, whatever is on the screen. Everything else waits until the last screen is done.
+  const more=S.queue.length&&!(PEND&&['clip','viz'].includes(S.queue[0].name));
+  if(LEDFX==='horn'){if(hornDone())led(quietFx());}
+  else if(!S.scene&&!more&&S.mode==='live'&&S.game)led(quietFx());
   if(!S.scene){if(S.mode!==lastMode){lastMode=S.mode;modeAt=now;}const mt=now-modeAt;
    if(S.mode==='live'){const G=S.game;if(S.so&&G.pd&&G.pd.periodType==='SO')liveShootout(G,now-S.soNewAt);else TPL.A(Object.assign({lt:mt},G,{clock:lastMinute(G)}),S.feedAt?now-S.feedAt:mt);}
    else if((S.mode==='pre'||S.mode==='next')&&hypeLeft()>0)hypeCountdown(mt,hypeLeft());
