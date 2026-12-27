@@ -726,11 +726,13 @@ function th(ab){if(!THEME[ab])THEME[ab]={c:'#2b3950',d:'#141c28',acc:'#ffffff',n
 // ---- small helpers that survive missing fields ----
 const nm=v=>v==null?'':(typeof v=='object'?(v.default||''):String(v));
 const ab=t=>t?nm(t.abbrev):'';
-const up=s=>String(s||'').toUpperCase();
+// letters the jumbotron's font doesn't have (Czech, Slovak...) are shown without their mark
+const lat=s=>String(s||'').replace(/[^\u0000-\u00ff]/g,c=>c.normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+const up=s=>lat(s).toUpperCase();
 let getJSON=async function(p){const ac2=new AbortController();const tm=setTimeout(()=>ac2.abort(),20000);// never wait forever on one request
  try{const r=await fetch('/nhl/'+p,{cache:'no-store',signal:ac2.signal});if(!r.ok){let why='';try{why=(await r.text()).slice(0,120);}catch(e){}throw new Error(p.split('/')[0]+' '+r.status+(why?' '+why:''));}return await r.json();}
  catch(e){if(e&&e.name==='AbortError')throw new Error(p.split('/')[0]+' took too long');throw e;}finally{clearTimeout(tm);}};
-const ORD=n=>['','1ST','2ND','3RD'][n]||(n+'TH');
+const ORD=n=>{n=+n||0;const e=n%100>10&&n%100<14?0:n%10;return n?n+(['','ST','ND','RD'][e]||'TH'):'';};
 function perText(pd,num){const n=(pd&&pd.number)||num||1,ty=pd&&pd.periodType;if(ty=='OT')return{per:'OT',sup:''};if(ty=='SO')return{per:'SO',sup:''};
  return{per:String(n),sup:['','ST','ND','RD'][n]||'TH'};}
 function clockText(c){if(!c)return'20:00';let t=nm(c.timeRemaining)||'0:00';return t.replace(/^0(\d:)/,'$1');}
@@ -1667,10 +1669,10 @@ function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.
   if(!S.scene){if(S.mode!==lastMode){lastMode=S.mode;modeAt=now;}const mt=now-modeAt;
    if(S.mode==='live'){const G=S.game;if(S.so&&G.pd&&G.pd.periodType==='SO')liveShootout(G,now-S.soNewAt);else TPL.A(Object.assign({lt:mt},G,{clock:lastMinute(G)}),S.feedAt?now-S.feedAt:mt);}
    else if((S.mode==='pre'||S.mode==='next')&&hypeLeft()>0)hypeCountdown(mt,hypeLeft());
-   else if(S.mode==='pre')rotate([[12,nextCard],[10,matchupCard],[12,seasonH2HCard],[10,last10Card],[12,seasonSeriesCard],[10,featuredCard],[10,leadersCard]],mt);
+   else if(S.mode==='pre')pregameShow();
    else if(S.mode==='int'){loadRightRail();rotate([[12,periodRecapCard],[10,gameStatsCard],[12,shotMapCard],[12,hitMapCard],[12,gameLeadersCard],[12,seasonH2HCard],[10,last10Card],[12,seasonSeriesCard],[10,scoresCard]],mt);intBanner();}
    else if(S.mode==='final'){ensureStars();rotate(S.stars&&S.starsFor===lastGameId()?[[16,finalCard],[16,threeStarsCard],[10,gameStatsCard],[10,scoresCard],[10,standingsCard]]:[[16,finalCard],[10,gameStatsCard],[10,scoresCard],[10,standingsCard]],mt);}
-   else if(S.mode==='next')rotate(S.next&&new Date(S.next.startTimeUTC)-Date.now()<24*3600e3?[[14,nextCard],[10,matchupCard],[12,seasonH2HCard],[10,last10Card],[12,seasonSeriesCard],[10,featuredCard],[10,leadersCard]]:[[14,nextCard],[10,featuredCard],[10,leadersCard],[10,standingsCard],[10,scoresCard]],mt);
+   else if(S.mode==='next'){if(S.next&&new Date(S.next.startTimeUTC)-Date.now()<24*3600e3)pregameShow();else rotate([[14,nextCard],[10,featuredCard],[10,leadersCard],[10,standingsCard],[10,scoresCard]],mt);}
    else if(DEMO)waitCard(mt,'JUMBOTRON v3.3','PRESS  ▶ START TEST  BELOW');
    else waitCard(mt,'KANNER KREATIONS','CONNECTING TO THE NHL');
    if(TEST){x.fillStyle='rgba(224,32,27,.9)';x.fillRect(W-170,8,160,26);T('TEST  ·  REPLAY',W-90,27,'900 15px BS',WHITE,'center',2);}
@@ -1798,6 +1800,130 @@ function seasonSeriesCard(t){const G=pairG();infoFrame(t,'SEASON SERIES','');if(
   T(done?`${ab(g.awayTeam)} ${g.awayTeam.score}  ·  ${ab(g.homeTeam)} ${g.homeTeam.score}`:`${ab(g.awayTeam)} at ${ab(g.homeTeam)}`,W/2,y+32,'900 22px BS',WHITE,'center',2);
   T(live?'TONIGHT':done?'FINAL'+tag:'UPCOMING',W-172,y+31,'800 16px BS','rgba(255,255,255,.85)','right',3);});x.globalAlpha=1;}
 async function loadRightRail(){const id=S.activeId;if(!id||(S.rr&&S.rr.id===id&&Date.now()-S.rr.at<10*60e3))return;try{S.rr={id,at:Date.now(),data:await getJSON('gamecenter/'+id+'/right-rail')};}catch(e){S.rr={id,at:Date.now(),data:null};}}
+
+// ===== NEW PREGAME SLIDES (Dec 26): player spotlight, on this day, milestone watch, goalie duel, speed + power, where they score from, trivia =====
+const PGD={x:null,xAt:0,opp:'',og:null,ed:{},loc:null,at:0};
+async function pgLoad(){const now=Date.now();if(DEMO||now-PGD.at<60e3)return;PGD.at=now;const g=S.next||(S.game&&S.game.raw);
+ try{if(now-PGD.xAt>10*60e3||!PGD.x||!(PGD.x.players||[]).length){PGD.x=await (await fetch('/extras',{cache:'no-store'})).json();PGD.xAt=now;}}catch(e){}
+ if(!g)return;const a=g.awayTeam||{},h=g.homeTeam||{},o=ab(a)===TEAM?h:a,op=ab(o),key=op+new Date().toDateString();if(PGD.key===key&&PGD.og&&PGD.ed[TEAM]&&PGD.ed[op]&&PGD.loc)return;
+ if(PGD.key!==key){PGD.key=key;PGD.opp=op;PGD.og=null;PGD.loc=null;PGD.ed={};}
+ try{PGD.og=PGD.og||await getJSON('club-stats/'+op+'/now');}catch(e){}
+ for(const tm of [a,h])if(tm.id&&!PGD.ed[ab(tm)])try{PGD.ed[ab(tm)]=await getJSON('edge/team-detail/'+tm.id+'/now');}catch(e){}
+ const me=ab(a)===TEAM?a:h;if(me.id&&!PGD.loc)try{const j=await getJSON('edge/team-shot-location-detail/'+me.id+'/now');let hit=null;(function f(v){if(hit||!v||typeof v!=='object')return;if(Array.isArray(v)&&v.some(q=>q&&q.area&&q.goals!=null)){hit=v;return;}Object.values(v).forEach(f);})(j);PGD.loc=hit;}catch(e){}}
+const PGX=()=>(PGD.x&&PGD.x.players)||[],fit=(s,sz,w,ls=1,wt=900)=>Math.min(sz,sz*w/TW(s,`${wt} ${sz}px BS`,ls));
+const shuf=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+// takes the next one nobody has seen yet; remembered between games, so everything plays before anything repeats
+function pgPick(kind,list,idf){if(!list.length)return null;const key='jt.pg.'+kind;let used=[];try{used=JSON.parse(localStorage.getItem(key)||'[]');}catch(e){}let left=list.filter(v=>!used.includes(idf(v)));if(!left.length){used=used.slice(-2);left=list.filter(v=>!used.includes(idf(v)));if(!left.length)left=list;}
+ const v=shuf(left)[0];used.push(idf(v));try{localStorage.setItem(key,JSON.stringify(used));}catch(e){}return v;}
+const AGE=b=>{const d=new Date(b+'T12:00:00'),n=new Date();return n.getFullYear()-d.getFullYear()-((n.getMonth()-d.getMonth()||n.getDate()-d.getDate())<0?1:0);};
+const CTRY={CAN:'CANADA',USA:'USA',SWE:'SWEDEN',FIN:'FINLAND',RUS:'RUSSIA',CZE:'CZECHIA',SVK:'SLOVAKIA',SUI:'SWITZERLAND',GER:'GERMANY',DEN:'DENMARK',NOR:'NORWAY',LAT:'LATVIA',BLR:'BELARUS',AUT:'AUSTRIA',SLO:'SLOVENIA',FRA:'FRANCE'};
+const okImg=u=>{const i=u&&img(u);return i&&i.complete&&i.naturalWidth?i:null;};
+
+// 1) player spotlight
+let PGHERO=[];
+const pgSpot={dur:14,make(){const l=PGX().filter(p=>p.born&&p.last);const p=pgPick('spot',l,p=>p.id);if(p&&p.hero){img(p.hero);PGHERO.push(p.hero);while(PGHERO.length>3)delete IMG[PGHERO.shift()];}return p;},
+ draw(t,p){const g=x.createLinearGradient(0,0,W,H);g.addColorStop(0,'#002a5a');g.addColorStop(1,'#0a5aa8');x.fillStyle=g;x.fillRect(0,0,W,H);const im=okImg(p.hero);
+  if(im){const sc=Math.max(W/im.naturalWidth,H/im.naturalHeight)*(1.04+t*.006),w=im.naturalWidth*sc,h=im.naturalHeight*sc;x.drawImage(im,(W-w)*.6,(H-h)*.3,w,h);}
+  else photoBox(p.photo,664,96,290,390);
+  const sh=x.createLinearGradient(0,0,W*.78,0);sh.addColorStop(0,'rgba(0,14,38,.97)');sh.addColorStop(.55,'rgba(0,14,38,.82)');sh.addColorStop(1,'rgba(0,14,38,0)');x.fillStyle=sh;x.fillRect(0,0,W,H);
+  const a=k(t,.15,.5,o3);x.save();x.globalAlpha=a;x.translate(-50*(1-a),0);x.fillStyle=ORANGE;x.fillRect(48,44,300,40);T('PLAYER SPOTLIGHT',198,73,'900 23px BS',WHITE,'center',3);
+  T(up(p.first),50,142,'800 34px BS','rgba(255,255,255,.85)','left',4);const ln=up(p.last),fs=fit(ln,92,540);T(ln,46,146+fs*.88,`900 ${fs}px BS`,WHITE,'left',1);T((p.num!=null?'#'+p.num+'   ·   ':'')+(POSN[p.pos]||''),50,268,'900 24px BS',ORANGE,'left',3);x.restore();
+  const d=p.draft,ft=p.h?Math.floor(p.h/12)+"'"+(p.h%12)+'"':'',S1=p.season||{},rows=[['FROM',up([p.city,p.prov&&p.country!=='CAN'&&p.country!=='USA'?'':p.prov,CTRY[p.country]||p.country].filter(Boolean).join(', '))],['AGE',AGE(p.born)+(ft?'   ·   '+ft+'   ·   '+p.w+' LB':'')],
+   ['DRAFTED',d?`${d.n?ORD(d.n)+' OVERALL':'ROUND '+d.r}, ${d.y}${d.team?' ('+d.team+')':''}`:'NEVER DRAFTED']];
+  if(p.pos==='G'){if(S1.wins!=null)rows.push(['THIS SEASON',`${S1.wins}-${S1.losses||0}-${S1.otLosses||0}`+(S1.savePctg?`   ·   ${(+S1.savePctg).toFixed(3).replace(/^0/,'')} SV%`:'')]);}else if(S1.gamesPlayed)rows.push(['THIS SEASON',`${S1.goals||0} G   ·   ${S1.assists||0} A   ·   ${S1.points||0} PTS`]);
+  if(p.l5)rows.push(['LAST 5 GAMES',`${p.l5[0]} G   ·   ${p.l5[1]} A`]);
+  rows.forEach(([l,v],i)=>{const b=k(t,.5+i*.14,.4,o3),y=300+i*52;x.globalAlpha=b;x.fillStyle='rgba(0,0,0,.45)';x.fillRect(50,y,520,44);x.fillStyle=ORANGE;x.fillRect(50,y,5,44);T(l,70,y+29,'800 15px BS','rgba(255,255,255,.7)','left',3);const f=fit(v,21,330);T(v,554,y+30,`900 ${f}px BS`,WHITE,'right',1);});x.globalAlpha=1;}};
+
+// 2) on this day: Islanders wins on this date in past seasons
+const pgDay={dur:14,make(){const w=((PGD.x&&PGD.x.wins)||[]).slice();if(!w.length)return null;
+  const val=g=>(g[7]===3?20:0)+(g[4]-g[5])+(g[4]>=7?3:0)+(g[6]!=='REG'?1.5:0)+(+g[0].slice(0,4)<1990?1:0)+Math.random();return w.sort((a,b)=>val(b)-val(a)).slice(0,3).sort((a,b)=>a[0]<b[0]?-1:1);},
+ draw(t,l){infoFrame(t,'ON THIS DAY',new Date(l[0][0]+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric'}).toUpperCase());const n=l.length,rh=n===1?250:n===2?190:146,y0=100+(456-n*rh)/2;
+  l.forEach((g,i)=>{const [d,oa,on,home,gf,ga,per,ty,pl]=g,y=y0+i*rh,a=k(t,.3+i*.5,.55,o3),hh=rh-16,m=y+hh/2;x.save();x.globalAlpha=a;x.translate(70*(1-a),0);x.fillStyle='rgba(0,0,0,.42)';x.fillRect(48,y,W-96,hh);x.fillStyle=ORANGE;x.fillRect(48,y,190,hh);
+   T(d.slice(0,4),143,m+22,'900 62px BS',WHITE,'center',1);const nm1=up(on||oa),s1='ISLANDERS '+gf,s2=nm1+' '+ga,sep='   ',full=s1+sep+s2,f=fit(full,40,690);T(s1,268,m+2,`900 ${f}px BS`,WHITE,'left',1);T(s2,268+TW(s1+sep,`900 ${f}px BS`,1),m+2,`900 ${f}px BS`,'rgba(255,255,255,.62)','left',1);
+   T([ty===3?'PLAYOFFS':'',home?'AT HOME':pl?'IN '+up(pl):'ON THE ROAD',per==='OT'?'OVERTIME WIN':per==='SO'?'SHOOTOUT WIN':gf-ga>=5?'BLOWOUT WIN':''].filter(Boolean).join('   ·   '),270,m+36,'800 19px BS',ORANGE,'left',3);x.restore();});x.globalAlpha=1;}};
+
+// 3) milestone watch: who is close to a big career number
+function milestones(){const out=[];for(const p of PGX()){const c=p.career||{};const tryM=(v,step,near,what,one,min)=>{if(v==null)return;const nx=(Math.floor(v/step)+1)*step;if(nx>=(min||0)&&nx-v<=near)out.push({p,left:nx-v,goal:nx,what:nx-v===1?one:what,v,prev:nx-step,sc:(nx-v)/near-(nx%(step*2)===0?.25:0)});};
+  if(p.pos==='G'){tryM(c.wins,50,6,'WINS','WIN');tryM(c.shutouts,5,1,'SHUTOUTS','SHUTOUT',10);}else{tryM(c.points,50,8,'POINTS','POINT');tryM(c.goals,50,6,'GOALS','GOAL');tryM(c.assists,50,8,'ASSISTS','ASSIST');}tryM(c.gamesPlayed,100,8,'GAMES','GAME');}
+ const seen={};return out.sort((a,b)=>a.sc-b.sc).filter(m=>!seen[m.p.id]&&(seen[m.p.id]=1)).slice(0,3);}
+const pgMile={dur:13,make(){const m=milestones();if(!m.length)return null;m.forEach(q=>img(q.p.photo));return m;},
+ draw(t,l){infoFrame(t,'MILESTONE WATCH','CAREER NUMBERS');const n=l.length,w=296,gap=24,x0=(W-n*w-(n-1)*gap)/2;
+  l.forEach((m,i)=>{const a=k(t,.25+i*.16,.5,o3),bx=x0+i*(w+gap),cx=bx+w/2;x.save();x.globalAlpha=a;x.translate(0,40*(1-a));x.fillStyle='rgba(0,0,0,.42)';x.fillRect(bx,102,w,462);photoBox(m.p.photo,cx-72,122,144,158);
+   T(up(m.p.first),cx,320,'800 16px BS','rgba(255,255,255,.8)','center',3);const ln=up(m.p.last);T(ln,cx,350,`900 ${fit(ln,30,w-30)}px BS`,WHITE,'center',1);
+   const c=Math.max(m.left,Math.round(m.left+(1-k(t,.6+i*.16,1.1,o3))*24));T(String(c),cx,448,'900 96px BS',ORANGE,'center',1);T(m.what+' AWAY FROM',cx,478,'800 16px BS','rgba(255,255,255,.8)','center',3);T(m.goal.toLocaleString('en-US'),cx,520,'900 40px BS',WHITE,'center',2);
+   const p=k(t,.7+i*.16,1.2,o3)*(m.v-m.prev)/(m.goal-m.prev);x.fillStyle='rgba(255,255,255,.18)';x.fillRect(bx+24,538,w-48,10);x.fillStyle=ORANGE;x.fillRect(bx+24,538,(w-48)*p,10);x.restore();});x.globalAlpha=1;}};
+
+// 4) goalie duel
+const pgGoal={dur:15,make(){const g=pairG();if(!g||!PGD.og||!INFO.stats)return null;const top=j=>(j.goalies||[]).slice().sort((a,b)=>(b.gamesStarted||0)-(a.gamesStarted||0)).filter(q=>q.gamesPlayed).slice(0,2);const mine=top(INFO.stats),his=top(PGD.og);if(!mine.length||!his.length)return null;
+  const A=g.away.ab,Hm=g.home.ab,me=A===TEAM;[...mine,...his].forEach(q=>img(q.headshot));return {A,Hm,l:me?mine:his,r:me?his:mine};},
+ draw(t,o){const two=o.l[1]&&o.r[1],n=two&&t>=8?1:0,u=n?t-8:t,L=o.l[n],R=o.r[n];halves({away:{ab:o.A},home:{ab:o.Hm}},t,512,false);x.fillStyle='rgba(0,6,18,.42)';x.fillRect(0,0,W,H);
+  x.fillStyle=BLACK;x.fillRect(312,24,400,54);x.fillStyle=ORANGE;x.fillRect(312,78,400,5);T('GOALIE DUEL',512,62,'900 34px BS',WHITE,'center',6);T(n?'THE BACKUPS':'MOST STARTS THIS SEASON',512,108,'800 16px BS','rgba(255,255,255,.8)','center',4);
+  [[L,o.A,150,-1],[R,o.Hm,W-150,1]].forEach(([q,tm,cx,d])=>{const a=k(u,.1,.5,o3);x.save();x.globalAlpha=a;x.translate(d*90*(1-a),0);photoBox(q.headshot,cx-94,130,188,226);T(up(nm(q.firstName)),cx,402,'800 19px BS','rgba(255,255,255,.85)','center',3);const ln=up(nm(q.lastName));T(ln,cx,440,`900 ${fit(ln,40,270)}px BS`,WHITE,'center',1);logo(tm,cx,494,32);x.restore();});
+  const f3=v=>(+v).toFixed(3).replace(/^0/,''),rec=q=>`${q.wins||0}-${q.losses||0}-${q.overtimeLosses||0}`,wp=q=>(q.wins||0)/Math.max(1,(q.wins||0)+(q.losses||0)+(q.overtimeLosses||0));
+  const rows=[['RECORD',rec(L),rec(R),wp(L)-wp(R)],['SAVE %',f3(L.savePercentage||0),f3(R.savePercentage||0),(+f3(L.savePercentage||0))-(+f3(R.savePercentage||0))],['GOALS AGAINST AVG',(+L.goalsAgainstAverage||0).toFixed(2),(+R.goalsAgainstAverage||0).toFixed(2),(+R.goalsAgainstAverage||0).toFixed(2)-(+L.goalsAgainstAverage||0).toFixed(2)],['SHUTOUTS',L.shutouts||0,R.shutouts||0,(L.shutouts||0)-(R.shutouts||0)],['SAVES',L.saves||0,R.saves||0,(L.saves||0)-(R.saves||0)]];
+  rows.forEach(([lb,a,b,df],i)=>{const y=134+i*78,p=k(u,.35+i*.13,.4,o3);x.globalAlpha=p;x.fillStyle='#0c1220';x.fillRect(300,y,424,68);T(lb,512,y+22,'800 14px BS','rgba(255,255,255,.75)','center',4);
+   if(df>0){x.fillStyle=ORANGE;x.fillRect(300,y,6,68);}if(df<0){x.fillStyle=ORANGE;x.fillRect(718,y,6,68);}T(typeof a==='number'?a.toLocaleString('en-US'):a,322,y+55,'900 34px BS',df>0?ORANGE:WHITE,'left',1);T(typeof b==='number'?b.toLocaleString('en-US'):b,702,y+55,'900 34px BS',df<0?ORANGE:WHITE,'right',1);});
+  x.globalAlpha=1;}};
+
+// 5) speed and power, from the NHL's player tracking
+const pgSpeed={dur:14,make(){const g=pairG();if(!g)return null;const A=g.away.ab,Hm=g.home.ab,ea=PGD.ed[A],eh=PGD.ed[Hm];const q=(e,a,b)=>{const v=e&&e[a]&&e[a][b];if(!v||v.imperial==null)return null;const o=v.overlay||{},p=o.player||{};return {v:+v.imperial,rk:v.rank,p:up([nm(p.firstName),nm(p.lastName)].filter(Boolean).join(' ')),d:o.gameDate||''};};
+  const sk=[q(ea,'skatingSpeed','speedMax'),q(eh,'skatingSpeed','speedMax')],sh=[q(ea,'shotSpeed','topShotSpeed'),q(eh,'shotSpeed','topShotSpeed')];if([...sk,...sh].some(v=>!v))return null;return {A,Hm,sk,sh};},
+ draw(t,o){infoFrame(t,'SPEED + POWER','THIS SEASON');
+  [['FASTEST SKATER',o.sk,18,25,.2],['HARDEST SHOT',o.sh,80,106,.75]].forEach(([lb,v,lo,hi,at],i)=>{const y=100+i*238;T(lb,48,y+22,'900 24px BS',ORANGE,'left',4);const best=v[0].v===v[1].v?-1:v[0].v>v[1].v?0:1;
+   [o.A,o.Hm].forEach((tm,j)=>{const q=v[j],yy=y+36+j*92,p=k(t,at+j*.15,1.7,o3),a=k(t,at+j*.1,.35,o3);x.globalAlpha=a;x.fillStyle='rgba(0,0,0,.42)';x.fillRect(48,yy,W-96,82);logo(tm,94,yy+41,29);const bx=140,bw=560,f=Math.max(.06,(q.v-lo)/(hi-lo))*p;
+    x.fillStyle='rgba(255,255,255,.12)';x.fillRect(bx,yy+48,bw,18);x.fillStyle=j===best?ORANGE:'#7fb2e8';x.fillRect(bx,yy+48,bw*f,18);x.fillStyle=WHITE;x.fillRect(bx+bw*f-4,yy+42,8,30);
+    T(q.p||tm,bx,yy+34,'900 25px BS',WHITE,'left',2);if(q.rk)T(ORD(q.rk)+' IN THE NHL',bx+bw,yy+33,'800 15px BS','rgba(255,255,255,.7)','right',2);
+    T((q.v*p).toFixed(1),W-134,yy+58,'900 50px BS',j===best?ORANGE:WHITE,'right',1);T('MPH',W-122,yy+56,'800 20px BS','rgba(255,255,255,.75)','left',2);});});x.globalAlpha=1;}};
+
+// 6) where the Islanders score from, all season. Shooting toward the right; a player's left is up
+const SPOT={'Crease':[85,0],'Low Slot':[74,0],'High Slot':[57,0],'L Net Side':[84,11],'R Net Side':[84,-11],'L Circle':[68,22],'R Circle':[68,-22],'L Point':[38,27],'R Point':[38,-27],'Center Point':[37,0],'Outside L':[72,36],'Outside R':[72,-36],'L Corner':[91,33],'R Corner':[91,-33],'Behind the Net':[96,0],'Offensive Neutral Zone':[12,0]};
+const SPOTN={'L Net Side':'LEFT OF THE NET','R Net Side':'RIGHT OF THE NET','L Circle':'LEFT CIRCLE','R Circle':'RIGHT CIRCLE','L Point':'LEFT POINT','R Point':'RIGHT POINT','Outside L':'LEFT BOARDS','Outside R':'RIGHT BOARDS','L Corner':'LEFT CORNER','R Corner':'RIGHT CORNER','Offensive Neutral Zone':'NEUTRAL ZONE','Beyond Red Line':'PAST CENTER ICE'};
+const pgWhere={dur:14,make(){const l=(PGD.loc||[]).filter(a=>a&&a.area);const tot=l.reduce((s,a)=>s+(a.goals||0),0);return tot>=5?{l:l.slice().sort((a,b)=>(b.goals||0)-(a.goals||0)),tot}:null;},
+ draw(t,o){infoFrame(t,'WHERE THEY SCORE FROM',o.tot+' GOALS THIS SEASON');const s=5.2,ox=52,cy=338,X=v=>ox+v*s,Y=v=>cy-v*s,RR=28*s,R=X(100),top=Y(42.5),bot=Y(-42.5);
+  const path=()=>{x.beginPath();x.moveTo(X(0),top);x.lineTo(R-RR,top);x.arcTo(R,top,R,top+RR,RR);x.lineTo(R,bot-RR);x.arcTo(R,bot,R-RR,bot,RR);x.lineTo(X(0),bot);x.closePath();};
+  x.save();path();x.fillStyle='#eef3f8';x.fill();x.clip();x.fillStyle='rgba(0,83,155,.8)';x.fillRect(X(25)-3,top,6,bot-top);x.fillStyle='rgba(200,16,46,.85)';x.fillRect(X(0),top,5,bot-top);x.strokeStyle='rgba(200,16,46,.7)';x.lineWidth=2;x.beginPath();x.moveTo(X(89),top);x.lineTo(X(89),bot);x.stroke();
+  [[69,22],[69,-22]].forEach(([a,b])=>{x.beginPath();x.arc(X(a),Y(b),15*s,0,7);x.strokeStyle='rgba(200,16,46,.5)';x.stroke();});x.fillStyle='rgba(120,180,235,.55)';x.beginPath();x.arc(X(89),Y(0),6*s,Math.PI/2,Math.PI*1.5);x.fill();x.fillStyle='#888';x.fillRect(X(89),Y(3),3*s,6*s);
+  const mx=o.l[0].goals||1;x.globalCompositeOperation='multiply';o.l.slice().reverse().forEach((a,i)=>{const q=SPOT[a.area];if(!q||!a.goals)return;const p=k(t,.4+(o.l.length-i)*.05,.8,o3),f=a.goals/mx,r=(26+54*Math.sqrt(f))*p,g=x.createRadialGradient(X(q[0]),Y(q[1]),0,X(q[0]),Y(q[1]),r);const c=f>.45?'235,60,20':f>.12?'248,130,40':'255,190,90';g.addColorStop(0,`rgba(${c},${.95})`);g.addColorStop(.55,`rgba(${c},.6)`);g.addColorStop(1,`rgba(${c},0)`);x.fillStyle=g;x.beginPath();x.arc(X(q[0]),Y(q[1]),r,0,7);x.fill();});x.globalCompositeOperation='source-over';
+  o.l.forEach((a,i)=>{const q=SPOT[a.area];if(!q||!a.goals)return;x.globalAlpha=k(t,1+i*.05,.3,o3);const big=a.goals>=10,fs=big?30:21;T(String(a.goals),X(q[0]),Y(q[1])+fs*.36,`900 ${fs}px BS`,'#0b1b33','center');});x.globalAlpha=1;x.restore();path();x.strokeStyle='#0b1b33';x.lineWidth=5;x.stroke();
+  T('SHOOTING THIS WAY  ▸',X(0)+6,top-11,'800 14px BS','rgba(255,255,255,.75)','left',3);T('THE NUMBER  =  GOALS FROM THAT SPOT',X(0)+6,bot+24,'800 14px BS','rgba(255,255,255,.75)','left',2);
+  T('TOP 3 SPOTS',622,122,'900 22px BS',ORANGE,'left',4);o.l.slice(0,3).forEach((a,i)=>{const y=138+i*134,p=k(t,.6+i*.2,.45,o3);x.globalAlpha=p;x.fillStyle='rgba(0,0,0,.42)';x.fillRect(622,y,354,122);x.fillStyle=ORANGE;x.fillRect(622,y,6,122);T(up(SPOTN[a.area]||a.area),646,y+34,'900 24px BS',WHITE,'left',2);
+   T(String(a.goals),646,y+100,'900 62px BS',ORANGE,'left',1);const gx=658+TW(String(a.goals),'900 62px BS',1);T('GOALS',gx,y+76,'800 16px BS',WHITE,'left',3);T((a.sog||0)+' SHOTS'+(a.sog?'  ·  '+Math.round(a.goals/a.sog*100)+'% GO IN':''),gx,y+99,'800 15px BS','rgba(255,255,255,.8)','left',1);if(a.goalsRank)T(ORD(a.goalsRank)+' IN THE NHL',962,y+33,'800 13px BS','rgba(255,255,255,.65)','right',1);});x.globalAlpha=1;}};
+
+// 7) trivia: a question, 10 seconds to think, then the answer. Half come from live numbers, half are Islanders history (checked on NHL.com)
+const TRIV=[['How many Stanley Cups in a row did the Islanders win?','4',['2','3','5'],'1980, 1981, 1982 AND 1983'],['Who scored the overtime goal that won the first Stanley Cup?','Bob Nystrom',['Mike Bossy','John Tonelli','Bryan Trottier'],'MAY 24, 1980. TONELLI MADE THE PASS'],
+ ['How many playoff series in a row did the Islanders win, an NHL record?','19',['12','15','16'],'FROM 1980 TO 1984'],['How many goals did Mike Bossy score in his career?','573',['468','500','601'],'IN JUST 752 GAMES'],
+ ['Who ended the Easter Epic in the 4th overtime in 1987?','Pat LaFontaine',['Bryan Trottier','Mikko Makela','Patrick Flatley'],'GAME 7, JUST BEFORE 2 IN THE MORNING'],['Which goalie made 73 saves in the Easter Epic?','Kelly Hrudey',['Billy Smith','Glenn Resch','Roland Melanson'],'STILL AN ISLANDERS RECORD'],
+ ['Which team did the Islanders beat for their first Stanley Cup?','Flyers',['Rangers','Bruins','Oilers'],'IN 6 GAMES, 1980'],['Which team did the Islanders beat for their second Stanley Cup?','North Stars',['Flyers','Canucks','Oilers'],'4 GAMES TO 1, IN 1981'],
+ ['Which team ended the Islanders dynasty in the 1984 Final?','Oilers',['Rangers','Canadiens','Flames'],'AFTER 19 SERIES WINS IN A ROW'],['Who was the captain of the 1980 champions?','Denis Potvin',['Bryan Trottier','Clark Gillies','Mike Bossy'],"THE ISLANDERS' NUMBER 5"],
+ ['Who coached the Islanders to their first Stanley Cup?','Al Arbour',['Terry Simpson','Bill Torrey','Scotty Bowman'],'BILL TORREY WAS THE GENERAL MANAGER'],['Who was the playoff MVP when the Islanders won in 1980?','Bryan Trottier',['Mike Bossy','Billy Smith','Denis Potvin'],'29 POINTS IN THAT RUN']];
+function trivLive(){const out=[],sk=skaters().filter(p=>p.gamesPlayed>=8),fn=p=>nm(p.firstName)+' '+nm(p.lastName);
+ const lead=(key,q,say)=>{const l=sk.filter(p=>p[key]!=null).sort((a,b)=>b[key]-a[key]);if(l.length<4||l[0][key]<=l[1][key]||!l[0][key])return;out.push([q,fn(l[0]),l.slice(1,4).map(fn),say(l[0][key])]);};
+ lead('penaltyMinutes','Which Islander has the most penalty minutes this season?',v=>v+' MINUTES IN THE BOX');lead('shots','Which Islander has taken the most shots this season?',v=>v+' SHOTS');lead('gameWinningGoals','Who has the most game-winning goals for the Islanders?',v=>v+' OF THEM');lead('powerPlayGoals','Who leads the Islanders in power play goals?',v=>v+' ON THE POWER PLAY');
+ lead('avgTimeOnIcePerGame','Which Islander plays the most minutes each game?',v=>Math.floor(v/60)+':'+String(Math.floor(v%60)).padStart(2,'0')+' A NIGHT');lead('plusMinus','Which Islander has the best plus-minus?',v=>'PLUS '+v);
+ const P=PGX().filter(p=>p.born&&p.last),pn=p=>p.first+' '+p.last,three=(bad,n=3)=>shuf(bad).slice(0,n).map(pn);
+ if(P.length>=12){const by=P.slice().sort((a,b)=>a.born<b.born?1:-1);out.push(['Who is the youngest Islander?',pn(by[0]),by.slice(1,4).map(pn),'JUST '+AGE(by[0].born)+' YEARS OLD']);const od=by.slice().reverse();out.push(['Who is the oldest Islander?',pn(od[0]),od.slice(1,4).map(pn),AGE(od[0].born)+' YEARS OLD']);
+  const ht=P.filter(p=>p.h).sort((a,b)=>b.h-a.h);if(ht.length>4&&ht[0].h>ht[1].h)out.push(['Who is the tallest Islander?',pn(ht[0]),ht.slice(1,4).map(pn),Math.floor(ht[0].h/12)+"'"+ht[0].h%12+'"']);
+  shuf(P.filter(p=>p.num!=null)).slice(0,3).forEach(p=>out.push([`Which Islander wears number ${p.num}?`,pn(p),three(P.filter(q=>q.id!==p.id&&(q.pos==='G')===(p.pos==='G'))),up(POSN[p.pos]||'')]));
+  shuf(P.filter(p=>p.city)).slice(0,3).forEach(p=>out.push([`Which Islander is from ${p.city}${p.prov&&p.country==='USA'?', '+p.prov:', '+(CTRY[p.country]||p.country).toLowerCase().replace(/^./,c=>c.toUpperCase())}?`.replace('Usa','USA'),pn(p),three(P.filter(q=>q.city!==p.city)),'NUMBER '+p.num]));
+  const one=P.filter(p=>p.draft&&p.draft.n===1);if(one.length===1)out.push(['Which Islander was the first overall pick in the draft?',pn(one[0]),three(P.filter(q=>q.draft&&q.draft.r===1&&q.draft.n!==1)),'IN '+one[0].draft.y]);}
+ return out.filter(q=>q[2].length===3&&new Set([q[1],...q[2]]).size===4);}
+const pgTriv={dur:20,make(){const live=trivLive(),hist=TEAM==='NYI'?TRIV:[];let used=[];try{used=JSON.parse(localStorage.getItem('jt.pg.triv')||'[]');}catch(e){}const fresh=l=>l.filter(q=>!used.includes(q[0]));PGD.tv=!PGD.tv;const p1=PGD.tv?hist:live,p2=PGD.tv?live:hist;
+  const q=pgPick('triv',fresh(p1).length?fresh(p1):fresh(p2).length?fresh(p2):[...hist,...live],q=>q[0]);if(!q)return null;const num=[q[1],...q[2]].every(v=>/^\d+$/.test(v)),op=num?[q[1],...q[2]].sort((a,b)=>a-b):shuf([q[1],...q[2]]);return {q:lat(q[0]),a:op.indexOf(q[1]),op,why:q[3]};},
+ draw(t,o){infoFrame(t,'ISLANDERS TRIVIA','');const T0=2,A0=12,left=Math.max(0,Math.min(10,A0-t)),done=t>=A0;
+  const qf='900 38px BS',words=o.q.split(' ');let lines=[''];words.forEach(w=>{const c=(lines[lines.length-1]+' '+w).trim();if(TW(c,qf,.5)>760&&lines[lines.length-1])lines.push(w);else lines[lines.length-1]=c;});const a=k(t,.2,.5,o3);x.globalAlpha=a;lines.forEach((l,i)=>T(l,48,(lines.length===1?186:158)+i*48,qf,WHITE,'left',.5));x.globalAlpha=1;
+  // the clock
+  const cx=918,cy=166,r=56;x.globalAlpha=k(t,.6,.4,o3);x.lineWidth=12;x.strokeStyle='rgba(255,255,255,.18)';x.beginPath();x.arc(cx,cy,r,0,7);x.stroke();if(!done){x.strokeStyle=left<=3?'#ff4a3a':ORANGE;x.beginPath();x.arc(cx,cy,r,-Math.PI/2,-Math.PI/2+Math.PI*2*left/10);x.stroke();T(String(Math.ceil(left)),cx,cy+20,'900 56px BS',WHITE,'center');}else{x.fillStyle='#2e9d4f';x.beginPath();x.arc(cx,cy,r,0,7);x.fill();T('✓',cx,cy+22,'900 60px BS',WHITE,'center');}x.globalAlpha=1;
+  o.op.forEach((s,i)=>{const col=i%2,row=i>>1,bx=48+col*472,by=262+row*110,p=k(t,.7+i*.15,.4,o3),ok=i===o.a,u=done?k(t,A0,.4,o3):0;x.save();x.globalAlpha=p*(done&&!ok?1-.68*u:1);x.translate(0,24*(1-p));const pu=done&&ok?1+.03*Math.sin(Math.min(1,u)*Math.PI):1;x.translate(bx+228,by+47);x.scale(pu,pu);x.translate(-228,-47);
+   x.fillStyle=done&&ok?'#2e9d4f':'rgba(0,0,0,.5)';x.fillRect(0,0,456,94);x.fillStyle=done&&ok?'#1f7a3a':ORANGE;x.fillRect(0,0,70,94);T('ABCD'[i],35,62,'900 42px BS',WHITE,'center');T(up(s),92,60,`900 ${fit(up(s),34,346)}px BS`,WHITE,'left',1);x.restore();});
+  if(done){const p=k(t,A0+.4,.5,o3);x.globalAlpha=p;T(o.why,W/2,530,`900 ${fit(o.why,28,900,3)}px BS`,ORANGE,'center',3);x.globalAlpha=1;}else{const p=k(t,1.6,.5,o3);x.globalAlpha=p*.75;T('THINK FAST!',W/2,526,'900 22px BS',WHITE,'center',6);x.globalAlpha=1;}}};
+
+// the pregame show: one long loop. A slide whose facts haven't loaded is skipped
+const plain=(d,f)=>({dur:d,make:()=>1,draw:t=>f(t)});
+const PGSHOW=[plain(14,nextCard),pgSpot,pgTriv,plain(10,matchupCard),pgGoal,pgDay,pgSpot,pgSpeed,pgTriv,plain(12,seasonH2HCard),pgMile,pgSpot,pgWhere,plain(12,seasonSeriesCard),pgTriv,plain(10,leadersCard)];
+let PGC=null,PGI=-1,PGLAST=0;
+function pregameShow(){pgLoad();const n=performance.now()/1000;if(PGC&&n-PGLAST>3)PGC.t0=n;PGLAST=n;
+ if(!PGC||n-PGC.t0>=PGC.s.dur){for(let i=0;i<PGSHOW.length;i++){PGI=(PGI+1)%PGSHOW.length;const s=PGSHOW[PGI];let v=null;try{v=s.make();}catch(e){console.log('slide',e&&e.message);}if(v){PGC={s,v,t0:n};break;}}}
+ if(PGC)try{PGC.s.draw(n-PGC.t0,PGC.v);}catch(e){noteProblem('pregame slide: '+(e&&e.message));PGC=null;nextCard(1);}}
 
 // ===== HYPE MUSIC + PREGAME DANCING LOGO (Dec 20) =====
 // The song's big drop is at 2:08.05. It starts 2:08 before game time so the drop lands exactly at 0:00,

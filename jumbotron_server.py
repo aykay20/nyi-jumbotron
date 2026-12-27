@@ -40,6 +40,67 @@ def fetch(url, ttl, referer=None, deadline=12, stale=0):
             for k in sorted(CACHE, key=lambda k: CACHE[k][0])[:100]: CACHE.pop(k, None)
     return body, ctype
 
+# ---- facts for the pregame slides: every Islander's career, and every Islanders win since 1972. Collected slowly in the background,
+# kept in the home folder, so an update doesn't lose them. Players are refreshed twice a day; a finished season never changes
+EXTRAS_FILE = os.path.join(os.path.expanduser('~'), '.jumbotron-extras.json')
+EXTRAS = {'data': None, 'busy': False, 'try': 0}
+def _dn(v): return v.get('default', '') if isinstance(v, dict) else (v or '')
+def _nhl(path): return json.loads(_get(NHL + path, {'User-Agent': 'Mozilla/5.0 (KannerKreationsJumbotron/3)'}, 25)[0])
+def extras_season(season):
+    y0 = int(season[:4]); wins = []
+    for g in _nhl('club-schedule-season/NYI/' + season).get('games', []):
+        a, h = g.get('awayTeam') or {}, g.get('homeTeam') or {}
+        if g.get('gameType') not in (2, 3) or g.get('gameState') not in ('OFF', 'FINAL') or a.get('score') is None or h.get('score') is None: continue
+        me, op = (a, h) if a.get('abbrev') == 'NYI' else (h, a)
+        if me.get('abbrev') != 'NYI' or me['score'] <= op['score']: continue
+        wins.append([str(g.get('gameDate') or '')[:10], op.get('abbrev', ''), _dn(op.get('commonName')) or _dn(op.get('placeName')), 1 if me is h else 0, me['score'], op['score'], (g.get('gameOutcome') or {}).get('lastPeriodType', 'REG'), g['gameType'], _dn(h.get('placeName'))])
+    return wins
+def extras_player(p):
+    L = _nhl('player/%s/landing' % p['id']); c = (L.get('careerTotals') or {}).get('regularSeason') or {}; d = L.get('draftDetails') or {}
+    n = ((L.get('featuredStats') or {}).get('regularSeason') or {}).get('subSeason') or {}
+    keep = ('gamesPlayed', 'goals', 'assists', 'points', 'plusMinus', 'wins', 'losses', 'otLosses', 'shutouts', 'savePctg', 'goalsAgainstAvg')
+    l5 = [x for x in (L.get('last5Games') or [])]
+    return {'id': p['id'], 'first': _dn(p.get('firstName')), 'last': _dn(p.get('lastName')), 'num': p.get('sweaterNumber'), 'pos': p.get('positionCode'), 'photo': p.get('headshot'), 'hero': L.get('heroImage'),
+        'born': p.get('birthDate'), 'city': _dn(p.get('birthCity')), 'prov': _dn(p.get('birthStateProvince')), 'country': p.get('birthCountry'), 'h': p.get('heightInInches'), 'w': p.get('weightInPounds'),
+        'draft': {'y': d.get('year'), 'team': d.get('teamAbbrev'), 'r': d.get('round'), 'n': d.get('overallPick')} if d.get('year') else None,
+        'career': {k: c.get(k) for k in keep if c.get(k) is not None}, 'season': {k: n.get(k) for k in keep if n.get(k) is not None},
+        'l5': [sum(x.get(k) or 0 for x in l5) for k in ('goals', 'assists')] if l5 and p.get('positionCode') != 'G' else None}
+def extras_build():
+    try:
+        d = EXTRAS['data'] or {}; now = time.time()
+        def save():
+            d['at'] = d.get('at', 0); EXTRAS['data'] = d; t = EXTRAS_FILE + '.tmp'
+            with open(t, 'w') as f: json.dump(d, f)
+            os.replace(t, EXTRAS_FILE)
+        if now - d.get('at', 0) > 12 * 3600:
+            R = _nhl('roster/NYI/current'); old = {p['id']: p for p in d.get('players', [])}; out = []
+            for p in (R.get('forwards') or []) + (R.get('defensemen') or []) + (R.get('goalies') or []):
+                try: out.append(extras_player(p))
+                except Exception:
+                    if p.get('id') in old: out.append(old[p['id']])
+                time.sleep(.4)
+            if len(out) >= 10: d['players'] = out; d['at'] = now; save()
+        W = d.setdefault('wins', {}); lt = time.localtime(now); cur = lt.tm_year if lt.tm_mon >= 9 else lt.tm_year - 1
+        for y in range(1972, cur):          # not the season going on now
+            k = '%d%d' % (y, y + 1)
+            if k in W or y == 2004: continue
+            try: W[k] = extras_season(k)
+            except Exception: pass
+            if y % 5 == 0: save()
+            time.sleep(1.5)
+        save()
+    except Exception as e: problem('pregame facts: %s' % str(e)[:80])
+    finally: EXTRAS['busy'] = False
+def extras_get(day=None):
+    if EXTRAS['data'] is None:
+        try: EXTRAS['data'] = json.load(open(EXTRAS_FILE))
+        except Exception: EXTRAS['data'] = {}
+    d = EXTRAS['data']; now = time.time(); need = now - d.get('at', 0) > 12 * 3600 or len(d.get('wins', {})) < 50
+    if need and not EXTRAS['busy'] and now - EXTRAS['try'] > 1800 and os.environ.get('JUMBO_NO_EXTRAS') != '1':
+        EXTRAS.update(busy=True, **{'try': now}); threading.Thread(target=extras_build, daemon=True).start()
+    day = day or time.strftime('%m-%d', time.localtime(now))
+    return {'players': d.get('players', []), 'day': day, 'wins': [w for k in sorted(d.get('wins', {})) for w in d['wins'][k] if w[0][5:] == day]}
+
 BC_ACCT = '6415718365001'
 BC_CONFIGS = ['https://players.brightcove.net/6415718365001/EXtG1xJ7H_default/config.json',
               'https://players.brightcove.net/6415718365001/default_default/config.json']
@@ -1258,6 +1319,7 @@ class H(http.server.SimpleHTTPRequestHandler):
                     if os.path.isfile(f) and os.path.getsize(f): m = os.path.getmtime(f); out[k] = {'name': names.get(k, ''), 'at': int(m), 'when': time.strftime('%b %d, %I:%M %p', time.localtime(m)).replace(' 0', ' ')}
                     else: out[k] = None
                 return self.send_bytes(json.dumps(out), 'application/json')
+            if p.path == '/extras': return self.send_bytes(json.dumps(extras_get()), 'application/json')
             if p.path == '/shabbos': return self.send_bytes(json.dumps(shabbos()), 'application/json')
             if p.path == '/admin/lights':
                 return self.send_bytes(json.dumps(lights_state()), 'application/json')
