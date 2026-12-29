@@ -1541,6 +1541,13 @@ let NIGHTEL=null;function applyNight(){if(!NIGHTEL){NIGHTEL=document.createEleme
 function setNight(on){NIGHT=on;try{localStorage.setItem('jt.night',on?'1':'0');localStorage.setItem('ft.night',JSON.stringify(on));}catch(e){}applyNight();}
 setTimeout(applyNight,500);
 // --- the credits: title card, then rolling movie credits (menu → Credits, or About on the plane screen) ---
+// the weather speed test: runs the real skies full screen for about a minute and leaves the result on the Pi for the control page
+let WX=null,wxT=0;function wxClose(){clearTimeout(wxT);if(WX){WX.remove();WX=null;}}
+function wxTest(){const nx=S.next&&new Date(S.next.startTimeUTC).getTime(),no=t=>fetch('/weather/speed',{method:'POST',body:JSON.stringify({err:t})}).catch(()=>{});
+ if(TEST||S.mode==='live'||S.mode==='int'||(nx&&nx-Date.now()<FT_BEFORE)){no('Not now: a game is on, or starts within an hour.');return;}
+ if(KO){no('The Kosel is open. Close it first (Planes, under Screen), then try again.');return;}
+ closeCredits();closeMenu();wxClose();if(FT)FT.style.display='none';WX=document.createElement('iframe');WX.src='weather/test.html?v='+encodeURIComponent(MYVER||Date.now());WX.setAttribute('frameborder','0');WX.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:40;background:#04101f';document.body.appendChild(WX);wxT=setTimeout(()=>{no('It took too long and was stopped after 4 minutes.');wxClose();},240000);}
+window.addEventListener('message',e=>{if(WX&&e.source===WX.contentWindow&&e.data==='wx:done')wxClose();});
 let CRED=null;function closeCredits(){if(CRED){CRED.remove();CRED=null;}}
 function showCredits(){closeCredits();closeMenu();CRED=document.createElement('iframe');CRED.src='tracker/credits.html?v=show';CRED.setAttribute('frameborder','0');
  CRED.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:16;background:#01050f';document.body.appendChild(CRED);try{CRED.focus();}catch(e){}}
@@ -1585,7 +1592,7 @@ function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLA
 
 // --- commands from the phone/computer page (check now) ---
 async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;const c=j.cmd;
-  if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='stop'){closeCredits();if(TEST)stopTest();else clearScenes();}
+  if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='wxtest')wxTest();else if(c==='stop'){wxClose();closeCredits();if(TEST)stopTest();else clearScenes();}
   else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();else if(c==='planes'){koClose();}
   else if(c==='kosel'){koOpen();KO_CAM=KO_CAMS.findIndex(k=>k[1]==='earthcam');KO_PICK=false;koSave();koDraw();}
   else if(/^snd_(horn|opp|period|song|hype|penalty|penalty_opp|fight)$/.test(c||''))soundTest(c.slice(4));
@@ -1623,7 +1630,7 @@ function shbTick(){const n=Date.now();if(n>shbAsk||shbAsk-n>6e5){shbAsk=n+60e3;f
  if(SHB.on&&n>=s&&n<e&&Math.abs(shbDid-s)>864e5){shbDid=s;try{localStorage.setItem('jt.shabdid',s);}catch(x){}KO_AT=n;KO_PICK=false;koSnd=false;KO_CAM=KO_CAMS.findIndex(c=>c[1]==='earthcam');koSave();koGone();koAuto=true;}
  if(SHB.on&&KO_AT&&n>=e&&KO_AT<e){koClose();}}
 let koAuto=false;
-function koWanted(){shbTick();if(!KO_AT||DEMO||TEST)return false;if(Date.now()-KO_AT>KO_MAX){KO_AT=0;koSave();return false;}
+function koWanted(){shbTick();if(SCKO){if(!KO){KO_PICK=false;KO_CAM=KO_CAMS.findIndex(c=>c[1]==='earthcam');koAuto=true;}return true;}if(!KO_AT||DEMO||TEST)return false;if(Date.now()-KO_AT>KO_MAX){KO_AT=0;koSave();return false;}
  const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE)return false;
  if(S.mode==='next')return true;return S.mode==='final'&&!!S.finalAt&&(Date.now()-S.finalAt>FT_AFTER||KO_AT>S.finalAt);}
 function koTick(){const on=koWanted();if(!on){if(KO)koGone();return false;}
@@ -1665,9 +1672,41 @@ function koShow(){if(koBar){koHide();return;}koBar=document.createElement('div')
  if(KO_CAMS[KO_CAM][1]==='earthcam')koBtn(b,koSnd?'Sound off':'Sound on',()=>{koSnd=!koSnd;koSound();koHide();koShow();},'#123a6b');koBtn(b,'🔒 Lock',lkOn,'#123a6b');koBtn(b,'✕ Hide',koHide,'#3a4556');
  KO.appendChild(koBar);koBarT=setTimeout(koHide,10000);}
 
+// ---- his own schedule (Schedule on the control page): at a set day and time the screen cycles what he picked by itself.
+// Hockey always wins: nothing here runs during a game, 1 hour before it or 20 minutes after it. When the time is up, whatever was on before comes back
+let SCH=null,schAsk=0,SC1=null,SCKO=false;try{SCH=JSON.parse(localStorage.getItem('jt.sched')||'null');}catch(e){}
+const NYT=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}),nyNow=(d=new Date())=>{const o={};for(const p of NYT.formatToParts(d))o[p.type]=p.value;return {day:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(o.weekday),min:+o.hour*60+ +o.minute,date:`${o.year}-${o.month}-${o.day}`};};
+const hm=s=>{const m=/^(\d\d):(\d\d)$/.exec(s||'');return m?+m[1]*60+ +m[2]:-1;};
+// last night's games. "Last night" is yesterday's date in New York; games that are not over yet are left out
+let LN=null,lnAsk=0,lnBusy=false;const lnDate=()=>nyNow(new Date(Date.now()-864e5)).date;
+function lnLoad(){const d=lnDate(),n=Date.now();if(lnBusy||(LN&&LN.d===d&&(LN.done||n<lnAsk))||n<lnAsk)return;lnBusy=true;lnAsk=n+60e3;getJSON('score/'+d).then(j=>{const g=(j.games||[]).filter(q=>!q.gameDate||q.gameDate===d),f=g.filter(q=>['FINAL','OFF'].includes(q.gameState));
+  f.sort((a,b)=>(ab(b.awayTeam)===TEAM||ab(b.homeTeam)===TEAM)-(ab(a.awayTeam)===TEAM||ab(a.homeTeam)===TEAM));LN={d,g:f,done:f.length===g.length};lnAsk=n+(LN.done?0:5*60e3);f.forEach(q=>{wantLogo(q.awayTeam);wantLogo(q.homeTeam);});}).catch(()=>{}).finally(()=>{lnBusy=false;});}
+let FIGOK=false;try{const f=new FontFace('Fig','url(weather/fig.woff2)',{weight:'300 900'});f.load().then(()=>{document.fonts.add(f);FIGOK=true;}).catch(()=>{});}catch(e){}
+const ft_=(s,X,Y,z,w,al,a,col)=>{x.save();x.globalAlpha=a;x.font=`${w} ${z}px ${FIGOK?'Fig':'BS'}`;x.textAlign=al;x.fillStyle=col||WHITE;x.shadowColor='rgba(0,8,28,.5)';x.shadowBlur=z*.35;x.fillText(s,X,Y);x.restore();};
+let NSKY=null;function nightSky(){if(!NSKY){NSKY=document.createElement('canvas');NSKY.width=W;NSKY.height=H;const g=NSKY.getContext('2d');let s=g.createLinearGradient(0,0,0,H);s.addColorStop(0,'#040b20');s.addColorStop(.55,'#0a2456');s.addColorStop(1,'#154a92');g.fillStyle=s;g.fillRect(0,0,W,H);let q=5;const r=()=>(q=(q*16807)%2147483647)/2147483647;for(let i=0;i<150;i++){const y=r()*r()*430;g.fillStyle=`rgba(255,255,255,${.15+.6*r()*r()})`;g.beginPath();g.arc(r()*W,y,.5+r()*.9,0,7);g.fill();}for(let i=0;i<16;i++){const X=r()*W,Y=330+r()*270,R=120+r()*220;s=g.createRadialGradient(X,Y,0,X,Y,R);s.addColorStop(0,'rgba(110,160,230,.10)');s.addColorStop(1,'rgba(110,160,230,0)');g.fillStyle=s;g.fillRect(0,0,W,H);}}x.drawImage(NSKY,0,0);}
+const clockT=()=>{const m=nyNow().min,h=Math.floor(m/60);return (h%12||12)+':'+String(m%60).padStart(2,'0');};
+function lastNightCard(t){nightSky();const G=(LN&&LN.d===lnDate()&&LN.g)||[],pg=Math.max(1,Math.ceil(G.length/8)),n=Math.min(pg-1,Math.floor(t/SDUR.scores*pg)),u=t-n*SDUR.scores/pg,a=k(t,0,.6,o3);ft_("Last night's scores",56,66,38,700,'left',a);ft_('Around the NHL'+(pg>1?`, page ${n+1} of ${pg}`:''),56,98,22,500,'left',a*.9);ft_(clockT(),984,60,28,600,'right',a);
+ G.slice(n*8,n*8+8).forEach((q,i)=>{const X=56+(i%2)*476,Y=160+(i>>1)*112,b=k(u,.15+i*.07,.5,o3),A=q.awayTeam||{},B=q.homeTeam||{},m=ab(A)===TEAM||ab(B)===TEAM,lp=q.gameOutcome&&q.gameOutcome.lastPeriodType||(q.periodDescriptor||{}).periodType;
+  if(m){x.globalAlpha=b*.16;x.fillStyle='#ff8a3c';x.beginPath();x.roundRect(X-14,Y-36,464,92,12);x.fill();x.globalAlpha=1;}else{x.globalAlpha=b*.28;x.fillStyle=WHITE;x.fillRect(X,Y+60,436,1);x.globalAlpha=1;}
+  [[A,(A.score||0)>(B.score||0),Y],[B,(B.score||0)>(A.score||0),Y+40]].forEach(([w,win,y])=>{const nme=(w.name&&w.name.default)||th(ab(w)).name||ab(w);x.globalAlpha=b;badgeLogo(ab(w),X+18,y-10,17);x.globalAlpha=1;ft_(nme,X+48,y,28,win?700:500,'left',b*(win?1:.68));ft_(String(w.score??''),X+398,y,33,700,'right',b*(win?1:.68));if(win){x.globalAlpha=b;x.fillStyle='#ff8a3c';x.beginPath();x.moveTo(X+426,y-20);x.lineTo(X+412,y-11);x.lineTo(X+426,y-2);x.fill();x.globalAlpha=1;if(lp==='OT'||lp==='SO')ft_(lp,X+356,y-1,19,700,'right',b,'#ffc58a');}});});}
+// each thing the schedule can show: how many seconds, is it ready, and how to draw it. Weather joins this list when it's built
+const SDUR={scores:20,next:15,standings:20,planes:60,kosel:120},SCW={scores:{ok:()=>{lnLoad();return !!(LN&&LN.d===lnDate()&&LN.g.length);},draw:lastNightCard},next:{ok:()=>!!S.next,draw:t=>nextCard(t)},standings:{ok:()=>{if(!INFO.stand&&Date.now()-(SCW.a||0)>60e3){SCW.a=Date.now();loadInfo(true);}return !!INFO.stand;},draw:t=>standingsCard(t)},planes:{ok:()=>true},kosel:{ok:()=>true}};
+function schedSlot(){const n=Date.now();if(n>schAsk||schAsk-n>6e5){schAsk=n+30e3;fetch('/schedule',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(!Array.isArray(j.slots))return;SCH=j;try{localStorage.setItem('jt.sched',JSON.stringify(j));}catch(e){}}).catch(()=>{});}
+ if(!SCH||!SCH.slots)return null;const t=nyNow();return SCH.slots.find(s=>s.on&&s.days.includes(t.day)&&t.min>=hm(s.from)&&t.min<hm(s.to))||null;}
+function schedTick(now){SCKO=false;const s=schedSlot();if(s&&KO&&(S.scene||S.queue.length))clearScenes();   // a hockey screen left waiting under the Kosel since Friday must not hold up the schedule
+ if(!s||DEMO||TEST||S.scene||S.queue.length||(S.preview&&performance.now()-S.preview<21000)||Date.now()<=FT_OFF){SC1=null;return false;}
+ const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE){SC1=null;return false;}if(!(S.mode==='next'||(S.mode==='final'&&S.finalAt&&Date.now()-S.finalAt>FT_AFTER))){SC1=null;return false;}
+ const t=nyNow(),from=Date.now()-(t.min-hm(s.from))*60e3-60e3;if(KO_AT>from)return false;   // he opened the Kosel by hand during this time: leave it on
+ const L=s.show.filter(q=>SCW[q]&&SCW[q].ok());if(!L.length){SC1=null;return false;}
+ if(!SC1||SC1.id!==s.id||!L.includes(SC1.q)||(now-SC1.t>=SDUR[SC1.q]&&L.length>1))SC1={id:s.id,q:L[SC1&&SC1.id===s.id?(L.indexOf(SC1.q)+1)%L.length:0],t:now};else if(now-SC1.t>=SDUR[SC1.q])SC1.t=now-1.5;
+ if(SC1.q==='kosel'){SCKO=true;return false;}if(SC1.q==='planes'){if(KO)koGone();SC1.ft=true;return 'planes';}
+ shbTick();if(KO)koGone();if(FT)FT.style.display='none';SCW[SC1.q].draw(now-SC1.t);return true;}
+
 function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
  try{
-  if(koTick()){led('sky');requestAnimationFrame(frame);return;}
+  if(WX){requestAnimationFrame(frame);return;}
+  const sc=schedTick(now);if(sc===true){led('planes');requestAnimationFrame(frame);return;}
+  if(sc!=='planes'&&koTick()){led('sky');requestAnimationFrame(frame);return;}
   if(ftTick()){led('planes');requestAnimationFrame(frame);return;}if(LEDFX==='planes'||LEDFX==='sky')led('idle');
   // the goal videos and 3D replays wait until the end-of-period song is finished; anything else may go ahead of them
   if(!S.scene&&S.queue.length&&!(PEND&&['clip','viz'].includes(S.queue[0].name))){S.scene=S.queue.shift();S.sceneT0=now;try{S.scene.onStart&&S.scene.onStart();}catch(e){}}
