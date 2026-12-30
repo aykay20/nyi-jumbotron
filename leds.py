@@ -26,7 +26,7 @@ def _save():
 STATE = {'fx': 'idle', 'since': time.time(), 'color': RED}
 LASTS = {'horn': 90, 'opp': 5.5, 'win': 240, 'alert': 8, 'pen': 5, 'fight': 7, 'end': 24, 'runway': 20, 'orbit': 60, 'song': 200, 'count': 12,
          'skyday': 24, 't_colors': 16, 't_ends': 300, 't_rows': 60, 't_chase': 30, 't_orange': 20, 't_blue': 20, 't_both': 30}
-KEEP = ('idle', 'planes', 'sky', 'pp', 'pk', 'en', 'last', 'off')  # what the screen wants when nothing special is happening
+KEEP = ('idle', 'planes', 'sky', 'snow', 'pp', 'pk', 'en', 'last', 'off')  # what the screen wants when nothing special is happening
 SOLID = ('alert', 'pen', 'fight', 'end', 'runway', 'orbit', 'song', 'count')   # these play to their own end; a KEEP pattern waits behind them
 RESUME = {'fx': 'idle'}
 try: SONG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'song_hits.json')))   # the hits and the loudness of AK's hype song
@@ -196,6 +196,8 @@ def colors(fx, age, t, n, alert=RED, song=None, left=None, team=None):
         elif fx == 'win': c = _party(row, i, age, True)
         elif fx == 'sky': c = sky(sun_height(time.time()), i)
         elif fx == 'skyday': c = sky(sun_height(1798182000 + age * 3600), i)            # a whole day in 24 seconds, from the light page
+        elif fx == 'snow':                                                       # the first snow: icy white, with soft flakes drifting down both sides
+            h = min(i, ROW - 1 - i) / 16.5; q = sum(max(0.0, 1 - abs(((age * .11 * (1 + .3 * n) + n * .37 + row * .19) % 1.25) - (1 - h) - .05) / .13) for n in range(3)); c = _dim((176, 208, 255), .30 + .62 * min(1.0, q))
         elif fx == 'planes': c = PLANES.get(CFG['planes'], PLANES[1])
         elif fx == 'opp':                                                        # their goal: their two colors trade places, then fade to dark
             two = TEAM.get(team) or (RED, (90, 0, 0)); c = _dim(two[(i * 6 // ROW + int(min(age, 2.9) / .5)) % 2], 1 if age < 3 else max(0.0, 1 - (age - 3) / 2.2))

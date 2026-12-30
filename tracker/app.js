@@ -1046,7 +1046,7 @@ function renderPick(){
   const K=['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM,'];
   const kb=pickKb?`<div class="pickkb">${K.map(r=>`<div>${[...r].map(c=>`<button data-pk="${c}">${c}</button>`).join('')}</div>`).join('')}<div><button data-pk="SP" style="min-width:260px">space</button><button data-pk="DEL">⌫</button></div></div>`:'';
   view.innerHTML=`<div class="mapui"><div class="pickbar"><span style="flex:1">Drag the map so the cross is right on your house. Pinch, or tap twice and slide one finger up or down to zoom. Or type the address.</span><button data-act="psave" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Save here</button><button data-act="pcancel">Cancel</button></div>
-   <div class="addrbar"><input id="addr" placeholder="Address, like 12 Main St, Lawrence NY" value="${esc(pickAddr)}" autocomplete="off"><button data-act="pkb">⌨</button><button data-act="pfind" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Find</button><span class="addrmsg">${esc(pickMsg)}</span></div>${kb}
+   <div class="addrbar"><input id="addr" placeholder="Address, like 12 Main St, Albany NY" value="${esc(pickAddr)}" autocomplete="off"><button data-act="pkb">⌨</button><button data-act="pfind" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Find</button><span class="addrmsg">${esc(pickMsg)}</span></div>${kb}
    <svg class="cross" viewBox="0 0 60 60" aria-hidden="true"><path d="M30 0V24M30 36V60M0 30H24M36 30H60" stroke="#fff" stroke-width="4"/><path d="M30 0V24M30 36V60M0 30H24M36 30H60" stroke="#f47a2a" stroke-width="2"/><circle cx="30" cy="30" r="4" fill="#f47a2a"/></svg></div>`;
   view.classList.add('passthru');
 }
