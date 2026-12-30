@@ -1676,6 +1676,8 @@ function koShow(){if(koBar){koHide();return;}koBar=document.createElement('div')
 // Hockey always wins: nothing here runs during a game, 1 hour before it or 20 minutes after it. When the time is up, whatever was on before comes back
 let SCH=null,schAsk=0,SC1=null,SCKO=false;try{SCH=JSON.parse(localStorage.getItem('jt.sched')||'null');}catch(e){}
 const NYT=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}),nyNow=(d=new Date())=>{const o={};for(const p of NYT.formatToParts(d))o[p.type]=p.value;return {day:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(o.weekday),min:+o.hour*60+ +o.minute,date:`${o.year}-${o.month}-${o.day}`};};
+// Yom Tov outside of Israel, by the Hebrew date
+const HBT=new Intl.DateTimeFormat('en-US-u-ca-hebrew',{timeZone:'America/New_York',month:'long',day:'numeric'}),YTD={Tishri:[1,2,10,15,16,22,23],Nisan:[15,16,21,22],Sivan:[6,7]};let ytK='',ytV=false;function yomTov(d){if(ytK!==d){ytK=d;const o={};for(const p of HBT.formatToParts(new Date()))o[p.type]=p.value;ytV=(YTD[o.month]||YTD[{Tishrei:'Tishri'}[o.month]]||[]).includes(+o.day);}return ytV;}
 const hm=s=>{const m=/^(\d\d):(\d\d)$/.exec(s||'');return m?+m[1]*60+ +m[2]:-1;};
 // last night's games. "Last night" is yesterday's date in New York; games that are not over yet are left out
 let LN=null,lnAsk=0,lnBusy=false;const lnDate=()=>nyNow(new Date(Date.now()-864e5)).date;
@@ -1692,7 +1694,7 @@ function lastNightCard(t){nightSky();const G=(LN&&LN.d===lnDate()&&LN.g)||[],pg=
 // each thing the schedule can show: how many seconds, is it ready, and how to draw it. Weather joins this list when it's built
 const SDUR={scores:20,next:15,standings:20,planes:60,kosel:120},SCW={scores:{ok:()=>{lnLoad();return !!(LN&&LN.d===lnDate()&&LN.g.length);},draw:lastNightCard},next:{ok:()=>!!S.next,draw:t=>nextCard(t)},standings:{ok:()=>{if(!INFO.stand&&Date.now()-(SCW.a||0)>60e3){SCW.a=Date.now();loadInfo(true);}return !!INFO.stand;},draw:t=>standingsCard(t)},planes:{ok:()=>true},kosel:{ok:()=>true}};
 function schedSlot(){const n=Date.now();if(n>schAsk||schAsk-n>6e5){schAsk=n+30e3;fetch('/schedule',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(!Array.isArray(j.slots))return;SCH=j;try{localStorage.setItem('jt.sched',JSON.stringify(j));}catch(e){}}).catch(()=>{});}
- if(!SCH||!SCH.slots)return null;const t=nyNow();return SCH.slots.find(s=>s.on&&s.days.includes(t.day)&&t.min>=hm(s.from)&&t.min<hm(s.to))||null;}
+ if(!SCH||!SCH.slots)return null;const t=nyNow();return SCH.slots.find(s=>s.on&&(s.days.includes(t.day)||(s.days.includes(7)&&yomTov(t.date)))&&t.min>=hm(s.from)&&t.min<hm(s.to))||null;}
 function schedTick(now){SCKO=false;const s=schedSlot();if(s&&KO&&(S.scene||S.queue.length))clearScenes();   // a hockey screen left waiting under the Kosel since Friday must not hold up the schedule
  if(!s||DEMO||TEST||S.scene||S.queue.length||(S.preview&&performance.now()-S.preview<21000)||Date.now()<=FT_OFF){SC1=null;return false;}
  const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE){SC1=null;return false;}if(!(S.mode==='next'||(S.mode==='final'&&S.finalAt&&Date.now()-S.finalAt>FT_AFTER))){SC1=null;return false;}
@@ -1702,7 +1704,9 @@ function schedTick(now){SCKO=false;const s=schedSlot();if(s&&KO&&(S.scene||S.que
  if(SC1.q==='kosel'){SCKO=true;return false;}if(SC1.q==='planes'){if(KO)koGone();SC1.ft=true;return 'planes';}
  shbTick();if(KO)koGone();if(FT)FT.style.display='none';SCW[SC1.q].draw(now-SC1.t);return true;}
 
-function frame(){const now=performance.now()/1000;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
+// while a video fills the whole screen, the hockey screen underneath only needs to keep time, not to be drawn 60 times a second
+let coverAt=0,cover=false,drewAt=0;function covered(now){if(now>coverAt){coverAt=now+.2;cover=[...document.querySelectorAll('body > video')].some(v=>v.style.width==='100vw'&&v.style.height==='100vh'&&v.style.display!=='none'&&(v.style.opacity===''||+v.style.opacity===1)&&v.readyState>=3&&!v.paused);}return cover;}
+function frame(){const now=performance.now()/1000;if(covered(now)&&now-drewAt<.1){requestAnimationFrame(frame);return;}drewAt=now;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
  try{
   if(WX){requestAnimationFrame(frame);return;}
   const sc=schedTick(now);if(sc===true){led('planes');requestAnimationFrame(frame);return;}

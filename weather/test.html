@@ -1,22 +1,20 @@
-<!DOCTYPE html><html><head><meta charset=utf-8><title>Weather speed test</title><style>@font-face{font-family:Fig;src:url(fig.woff2);font-weight:300 900}html,body{margin:0;height:100%;background:#04101f;overflow:hidden}#gl{position:fixed;inset:0;width:100vw;height:100vh}#m{position:fixed;inset:0;display:none;align-items:center;justify-content:center;text-align:center;color:#fff;font:600 34px/1.4 Fig,Arial;background:#04101f}</style></head><body>
-<canvas id=gl width=1024 height=600></canvas><div id=m></div>
+<!DOCTYPE html><html><head><meta charset=utf-8><title>Smooth video test</title><style>@font-face{font-family:Fig;src:url(fig.woff2);font-weight:300 900}html,body{margin:0;height:100%;background:#04101f;overflow:hidden;color:#fff;font-family:Fig,Arial}video{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover}#l{position:fixed;left:3vw;top:4vh;font:600 3.2vw Fig,Arial;text-shadow:0 2px 14px rgba(0,10,30,.6)}#m{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;font:600 3.6vw/1.35 Fig,Arial;background:#04101f;box-sizing:border-box;border:1.2vw solid #f47a2a}#m small{font:500 2.5vw/1.4 Fig,Arial;margin-top:2vh}#m button{margin-top:5vh;font:700 3.6vw Fig,Arial;padding:4vh 6vw;border:0;border-radius:2vw;background:#f47a2a;color:#1a0c02}</style></head><body><div id=l></div><div id=m></div>
 <script>
-// Three ways of drawing the clouds, from finest to lightest. Each one plays three skies for 5 seconds
-const LV=[['Finest',[384,225,34,1]],['Medium',[256,150,24,2]],['Lightest',[192,113,18,3]]],Q=new URLSearchParams(location.search),N=+(Q.get('q')||0);window.QUAL=LV[N][1];
-let RS={runs:[]};try{if(N)RS=JSON.parse(sessionStorage.getItem('wx'))||RS;}catch(e){}
-const done=()=>{try{parent.postMessage('wx:done','*');}catch(e){}};addEventListener('pointerdown',done);
-const send=o=>fetch('/weather/speed',{method:'POST',body:JSON.stringify(o)}).catch(()=>{});let FAILED=0;
-function fail(e){if(FAILED)return;FAILED=1;send({err:'The weather graphics did not start on this Pi: '+String(e&&e.message||e).slice(0,400)});const m=document.getElementById('m');m.style.display='flex';m.textContent='The weather graphics did not start. The reason is on the control page.';setTimeout(done,6000);}
-addEventListener('error',e=>fail(e.error||e.message));addEventListener('unhandledrejection',e=>fail(e.reason));
-</script><script src=sky.js></script><script src=moods.js></script><script src=ui.js></script>
-<script>
-(async()=>{await noise();await Promise.all([500,600].map(w=>document.fonts.load(`${w} 40px Fig`,'8')));
- const d=gl.getExtension('WEBGL_debug_renderer_info');RS.gpu=String(gl.getParameter(d?d.UNMASKED_RENDERER_WEBGL:gl.RENDERER));RS.size=innerWidth+' x '+innerHeight;
- const M=[['sunny','Sunny',82],['storm','Thunderstorm',64],['snow','Snow',24]],raf=()=>new Promise(r=>requestAnimationFrame(r));
- for(let i=0;i<M.length;i++){const [k,n,t]=M[i];number(t,t,1);og.clearRect(0,0,W,H);tx('Weather speed test',512,64,34);tx(n,512,456,38);tx(`${LV[N][0]} clouds, ${N*3+i+1} of 9`,512,500,27);up(TX.O,Oc);
-  const V={...MOODS[k]};for(let j=0;j<8;j++){render({...V,T:20+j/30,flash:0});await raf();}
-  let a=performance.now(),b=a;const s=a,L=[];while(b-s<5000||(L.length<8&&b-s<15000)){render({...V,T:20+(b-s)/1000,flash:0});await raf();b=performance.now();L.push(b-a);a=b;}
-  L.sort((x,y)=>x-y);RS.runs.push({q:LV[N][0]+' clouds',m:n,fps:Math.round(L.length/(b-s)*10000)/10,low:Math.round(10000/L[Math.floor(L.length*.95)])/10});}
- if(N<2){sessionStorage.setItem('wx',JSON.stringify(RS));Q.set('q',N+1);location.replace('?'+Q);return;}
- sessionStorage.removeItem('wx');await send(RS);const m=document.getElementById('m');m.style.display='flex';m.textContent='Speed test finished. The result is on the control page.';setTimeout(done,6000);})().catch(fail);
+const FILMS=[['film_storm.mp4','Storm'],['film_snow.mp4','Snow'],['film_sunny.mp4','Sunny']],RS={films:[]},$=i=>document.getElementById(i),zz=s=>new Promise(r=>setTimeout(r,s*1000));
+const done=()=>{try{parent.postMessage('wx:done','*');}catch(e){}},send=()=>fetch('/weather/speed',{method:'POST',body:JSON.stringify(RS)}).catch(()=>{}),post=p=>fetch(p,{method:'POST'}).then(r=>r.json());
+const say=(h)=>{$('m').innerHTML=h;$('m').style.display=h?'flex':'none';};
+async function play(f,n,i){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.src=f;document.body.insertBefore(v,document.body.firstChild);$('l').textContent=n;
+ let got=0,last=0,gap=0,first=0;const cb=(t,m)=>{if(last)gap=Math.max(gap,t-last);else first=m.presentedFrames;last=t;got=m.presentedFrames-first+1;v.requestVideoFrameCallback(cb);};v.requestVideoFrameCallback(cb);
+ await new Promise((ok,no)=>{v.onended=ok;v.onerror=()=>no(new Error('film '+n+' did not play'));setTimeout(ok,20000);v.play().catch(no);});
+ const q=v.getVideoPlaybackQuality(),of=Math.round(v.duration*30);RS.films.push({s:innerWidth+' x '+innerHeight,m:n,got:Math.min(of,got,q.totalVideoFrames-q.droppedVideoFrames||got),of,gap:Math.round(gap)/1000});v.remove();}
+(async()=>{try{const d=document.createElement('canvas').getContext('webgl');const e=d&&d.getExtension('WEBGL_debug_renderer_info');RS.gpu=e?d.getParameter(e.UNMASKED_RENDERER_WEBGL):'';RS.size=innerWidth+' x '+innerHeight;
+ for(const [f,n] of FILMS)await play(f,n+', part 1 of 2');$('l').textContent='';
+ say('Now the picture size changes.<small>The screen may go black for a few seconds.</small>');await zz(3);let j;try{j=await post('/screen/try');}catch(x){j={ok:false,msg:'no answer'};}
+ if(!j.ok)RS.note='The picture size could not be changed: '+j.msg;else if(j.same)RS.note='The picture size was already right.';
+ else{await zz(2.5);let left=20,yes=false;say('Is the orange frame all around the screen?<small id=c></small><button id=y>Yes, keep it</button>');$('y').onclick=()=>{yes=true;};
+  while(left>0&&!yes){$('c').textContent='If you don\'t tap, the old size comes back in '+Math.ceil(left)+' seconds.';await zz(.1);left-=.1;}
+  if(yes&&(await post('/screen/keep')).ok){say('');RS.note='The new picture size was kept.';for(const [f,n] of FILMS)await play(f,n+', part 2 of 2');}
+  else{await post('/screen/back').catch(()=>{});RS.note='Nobody tapped Yes, so the old picture size came back.';await zz(3);}}
+}catch(e){RS.err='The test stopped: '+(e&&e.message||e);}
+ await send();$('l').textContent='';say('Test finished.<small>The result is on the control page.</small>');await zz(6);done();})();
 </script></body></html>

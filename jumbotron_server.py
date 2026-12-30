@@ -586,15 +586,15 @@ def shabbos_set(**k):
         with open(t, 'w') as f: json.dump(c, f)
         os.replace(t, SHABBOS_FILE)
     return c
-# his own weekly schedule: what the screen shows by itself, and when. Days: 0 is Sunday, 6 is Shabbos
+# his own weekly schedule: what the screen shows by itself, and when. Days: 0 is Sunday, 6 is Shabbos, 7 is Yom Tov
 SCHED_FILE = os.path.join(os.path.expanduser('~'), '.jumbotron-schedule.json')
 SCHED_SHOW = ('weather', 'wear', 'scores', 'next', 'standings', 'planes', 'kosel')
-SCHED_FIRST = {'slots': [{'id': 'shabbos', 'on': True, 'days': [6], 'from': '08:15', 'to': '09:15', 'show': ['weather', 'wear', 'scores']}]}
+SCHED_FIRST = {'slots': [{'id': 'shabbos', 'on': True, 'days': [6, 7], 'from': '08:15', 'to': '09:15', 'show': ['weather', 'wear', 'scores']}]}
 def sched_clean(j):
     out = []
     for s in (j.get('slots') or [])[:30]:
         a, b = str(s.get('from')), str(s.get('to')); ok = lambda t: re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', t)
-        days = sorted({int(d) for d in s.get('days') or [] if int(d) in range(7)}); show = [x for x in SCHED_SHOW if x in (s.get('show') or [])]
+        days = sorted({int(d) for d in s.get('days') or [] if int(d) in range(8)}); show = [x for x in SCHED_SHOW if x in (s.get('show') or [])]
         if not (ok(a) and ok(b) and a < b and days and show): raise ValueError('that time is not complete')
         out.append({'id': re.sub(r'\W', '', str(s.get('id')))[:24] or 's', 'on': s.get('on') is not False, 'days': days, 'from': a, 'to': b, 'show': show})
     return {'slots': out}
@@ -1119,11 +1119,73 @@ def nice_address():
     except Exception: host = ''
     return ('http://%s.local:8765' % host) if host else ''
 WX_FILE = os.path.join(os.path.expanduser('~'), '.jumbotron-weather-speed.json')
+# ---- the picture size the Pi sends to the screen. His screen has 1024 x 600 dots, but the Pi was drawing 1920 x 1080,
+# more than three times the work. A new size is only kept after somebody taps "Yes" on the screen itself; otherwise it goes back by itself
+SCREEN_FILE = os.path.join(os.path.expanduser('~'), '.jumbotron-screen.json')
+SCREEN = {'old': None, 'timer': None, 'out': None}
+def _wl(*a):
+    e = dict(os.environ); e.setdefault('XDG_RUNTIME_DIR', '/run/user/%d' % os.getuid())
+    if not e.get('WAYLAND_DISPLAY'):
+        try: e['WAYLAND_DISPLAY'] = sorted(n for n in os.listdir(e['XDG_RUNTIME_DIR']) if re.fullmatch(r'wayland-\d+', n))[0]
+        except Exception: pass
+    try: r = subprocess.run(['wlr-randr', *a], capture_output=True, text=True, timeout=12, env=e)
+    except FileNotFoundError: raise RuntimeError('this Pi has no wlr-randr program')
+    if r.returncode: raise RuntimeError((r.stderr or r.stdout or 'no reason given').strip()[:200])
+    return r.stdout
+def screen_info():
+    out = None; modes = []; cur = None
+    for l in _wl().splitlines():
+        if l and not l[0].isspace():
+            if out and cur: break
+            out = l.split()[0]; modes = []; cur = None
+        m = re.match(r'\s+(\d+)x(\d+) px, ([\d.]+) Hz', l)
+        if m:
+            q = '%sx%s@%s' % m.groups(); modes.append(q)
+            if 'current' in l: cur = q
+    if not out: raise RuntimeError('no screen was found')
+    return out, modes, cur
+def screen_apply(size):
+    out, modes, cur = screen_info(); hit = [m for m in modes if m == size] or [m for m in modes if m.split('@')[0] == size.split('@')[0]]
+    if hit: _wl('--output', out, '--mode', hit[0] + 'Hz')
+    else: _wl('--output', out, '--custom-mode', size.split('@')[0] + '@' + (size.split('@') + ['60'])[1] + 'Hz')
+    return cur
+def screen_back():
+    if SCREEN['timer']: SCREEN['timer'].cancel(); SCREEN['timer'] = None
+    if SCREEN['old']:
+        o, SCREEN['old'] = SCREEN['old'], None; screen_apply(o)
+def screen_try(size='1024x600', secs=25):
+    if SCREEN['old']: screen_back()
+    cur = screen_info()[2]
+    if cur and cur.split('@')[0] == size: return {'ok': True, 'same': True}
+    screen_apply(size); SCREEN['old'] = cur or '1920x1080@60'
+    def undo():
+        try: screen_back()
+        except Exception as e: problem('the old screen size did not come back: %s' % e)
+    SCREEN['timer'] = threading.Timer(secs, undo); SCREEN['timer'].daemon = True; SCREEN['timer'].start(); return {'ok': True, 'secs': secs}
+def screen_keep(size='1024x600'):
+    if not SCREEN['old']: return False
+    SCREEN['timer'].cancel(); SCREEN['timer'] = None
+    with open(SCREEN_FILE, 'w') as f: json.dump({'size': size, 'old': SCREEN['old']}, f)
+    SCREEN['old'] = None; return True
+def screen_undo():
+    if SCREEN['old']: screen_back(); return 'Back to the old size.'
+    try: a = json.load(open(SCREEN_FILE))
+    except Exception: return 'The size was never changed.'
+    screen_apply(a.get('old') or '1920x1080@60'); os.remove(SCREEN_FILE); return 'Back to the old size.'
+def screen_boot():
+    try: a = json.load(open(SCREEN_FILE))
+    except Exception: return
+    for i in range(15):
+        try: screen_apply(a['size']); return
+        except Exception as e: err = e; time.sleep(2)
+    problem('the screen size could not be set at the start: %s' % err)
 def wx_report():
     try: r = json.load(open(WX_FILE))
     except Exception: return {'at': 0, 'msg': 'Not run yet.'}
     if r.get('err'): return {'at': r['at'], 'msg': str(r['err'])}
-    out = ['WEATHER SPEED TEST ' + time.strftime('%a %b %d, %I:%M %p', time.localtime(r['at'])) + ', version ' + version(), 'Graphics: ' + str(r.get('gpu')), 'Screen: ' + str(r.get('size'))]
+    out = [('SMOOTH VIDEO TEST ' if 'films' in r else 'WEATHER SPEED TEST ') + time.strftime('%a %b %d, %I:%M %p', time.localtime(r['at'])) + ', version ' + version(), 'Graphics: ' + str(r.get('gpu')), 'Screen: ' + str(r.get('size'))]
+    for q in r.get('films', []): out.append('%s, %s: %s of %s pictures shown, longest stop %s seconds' % (q['s'], q['m'], q['got'], q['of'], q['gap']))
+    if r.get('note'): out.append(str(r['note']))
     for q in r.get('runs', []): out.append('%s, %s: %s pictures a second (slowest moments %s)' % (q['q'], q['m'], q['fps'], q['low']))
     if POWER:
         try: out.append(power_text())
@@ -1213,7 +1275,7 @@ input[type=text],input[type=password]{font-size:18px;padding:10px 12px;border-ra
 <section id=s-sched><h2>Schedule</h2><p class=sub>Pick a day, a time and what to show. The jumbotron does it by itself, every week.</p><div id=scl></div><button class=p onclick="scAdd()">Add a time</button><p class=hint>When you pick more than one thing, they take turns. When the time is up, the screen goes back to what it was doing. An Islanders game always comes first.</p></section>
 <section id=s-shabbos><h2>Shabbos</h2><p class=sub>The Kosel opens by itself at candle lighting and closes when Shabbos ends.</p><div class=card><div class=o id=sh>Checking…</div><div class=row><div class=lab><b>Shabbos ends at</b></div><div class=seg><button id=sh72 onclick="shab('72')">72 minutes</button><button id=shst onclick="shab('stars')">3 stars</button></div></div><div class=row><div class=lab><b>Open the Kosel by itself</b></div><div class=seg><button id=shon onclick="shab('on')">On</button><button id=shoff onclick="shab('off')">Off</button></div></div></div><p class=hint>An Islanders game still takes over 1 hour before it starts.</p></section>
 <section id=s-planes><h2>Planes</h2><p class=sub>Follow a flight, and the extras on the plane screen.</p><div class=card><h3>Follow a flight</h3><input type=text id=fl placeholder="B6 123" size=10><button class=p onclick="fol()">Follow</button><button onclick="unf()">Stop following</button><div class=o id=f></div></div><div class=card><h3>Private photo for a plane on the watch list</h3><p>Shown on the card when that plane flies. It stays on this Pi only: never on GitHub, never in updates.</p><input type=text id=preg placeholder="Tail number, like N12345" size=24><input type=file id=pimg accept="image/*"><button class=p onclick="pup()">Save photo</button><div class=o id=pp></div></div><div class=card><h3>Keys</h3><p>You set these once.</p><details><summary>FlightAware key</summary><p>For a plane's last flights. Lookups stop at 900 a month, so they stay inside FlightAware's free amount.</p><input type=text class=key id=fak placeholder="Paste the key" size=30><button onclick="fkey()">Save key</button><button onclick="fkey(true)">Remove key</button><div class=o id=fk></div></details><details><summary>Esri map key</summary><p>Makes the plane map sharp everywhere, including the ocean.</p><input type=text class=key id=esk placeholder="Paste the key" size=30><button onclick="ekey()">Save key</button><button onclick="ekey(true)">Remove key</button><div class=o id=ek></div></details></div></section>
-<section id=s-diag><h2>Diagnostics</h2><p class=sub>Something not working? Run the check that fits. If you ask Claude for help, copy what it says.</p><div class=card><h3>Scores, sounds or anything missing</h3><p>Tests the Pi's connection to the NHL, the plane data and GitHub, and lists the problems it wrote down.</p><button class=p onclick="get('/admin/net','nc')">Run the internet check</button><div class=o id=nc></div></div><div class=card><h3>Goal video or 3D replay</h3><button class=p onclick="chk()">Run the check</button><button onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div><div class=card><h3>Touch, or a choppy video</h3><p>How the screen reports your fingers, and how smoothly the last goal video played.</p><button class=p onclick="get('/admin/touch','tc')">Check the screen</button><div class=o id=tc></div></div><div class=card><h3>Lights are dark or wrong</h3><button class=p onclick="post('/lights/check','lb')">Light check</button><button onclick="post('/lights/blink','lb')">Blink the IO18 light</button><div class=o id=lb></div></div><div class=card><h3>Weather speed test</h3><p>For the new weather screens. It plays skies on the jumbotron for about a minute and measures how smooth they are.</p><button class=p onclick="wx()">Start the test</button><button onclick="get('/admin/weather','wx')">Show the last result</button><div class=o id=wx></div></div><div class=card><h3>Still stuck?</h3><p>The screen goes dark for about a minute.</p><button onclick="rst('p2')">Restart the Pi</button><div class=o id=p2></div></div></section>
+<section id=s-diag><h2>Diagnostics</h2><p class=sub>Something not working? Run the check that fits. If you ask Claude for help, copy what it says.</p><div class=card><h3>Scores, sounds or anything missing</h3><p>Tests the Pi's connection to the NHL, the plane data and GitHub, and lists the problems it wrote down.</p><button class=p onclick="get('/admin/net','nc')">Run the internet check</button><div class=o id=nc></div></div><div class=card><h3>Goal video or 3D replay</h3><button class=p onclick="chk()">Run the check</button><button onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div><div class=card><h3>Touch, or a choppy video</h3><p>How the screen reports your fingers, and how smoothly the last goal video played.</p><button class=p onclick="get('/admin/touch','tc')">Check the screen</button><div class=o id=tc></div></div><div class=card><h3>Lights are dark or wrong</h3><button class=p onclick="post('/lights/check','lb')">Light check</button><button onclick="post('/lights/blink','lb')">Blink the IO18 light</button><div class=o id=lb></div></div><div class=card><h3>Smooth video test</h3><p>It plays three weather films, changes the picture size to fit your screen, and plays them again. It takes about a minute and a half. Stand by the jumbotron: halfway through it asks you to tap a button.</p><button class=p onclick="wx()">Start the test</button><button onclick="get('/admin/weather','wx')">Show the last result</button><button onclick="post('/screen/undo','wx')">Go back to the old picture size</button><div class=o id=wx></div></div><div class=card><h3>Still stuck?</h3><p>The screen goes dark for about a minute.</p><button onclick="rst('p2')">Restart the Pi</button><div class=o id=p2></div></div></section>
 <section id=s-update><h2>Updates</h2><p class=sub>The version on the Pi, and the Pi itself.</p><div class=card><h3>Version <span id=ver>__V__</span></h3><p>It checks by itself every 5 minutes, but never during a game. One click here checks now.</p><button class=p onclick="getnew()">Get the newest version</button><div class=o id=gn></div></div><div class=card><h3>Install a zip file</h3><p>For a file Claude gave you. Pick it, then click Install.</p><input type=file id=zip accept=".zip"><button onclick="upd()">Install</button><div class=o id=u></div></div><div class=card><h3>Restart the Pi</h3><p>The screen goes dark for about a minute.</p><button onclick="rst('p')">Restart</button><div class=o id=p></div></div><div class=card><h3>Remote access</h3><p>See and control the Pi's screen from any computer, with Raspberry Pi Connect.</p><button onclick="post('/admin/connect','ra')">Set it up</button><button onclick="get('/admin/status','ra')">Check status</button><div class=o id=ra></div></div><div class=card><h3>This page</h3><p>Bookmark: <b>__ADDR__</b></p><a class=btn href="/auth/logout">Sign out of this device</a></div></section></main>
 <script>
 const $=i=>document.getElementById(i),show=(i,t)=>{$(i).innerHTML=t};
@@ -1255,7 +1317,7 @@ async function lock(k,b){try{const r=await fetch('/lock'+(k?'/'+k:''),k?{method:
 function shShow(j){const t=x=>new Date(x*1000).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}),d=new Date(j.s*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'long',month:'long',day:'numeric'});
  $('sh').textContent=d+'\\nCandle lighting: '+t(j.s)+'\\nShabbos ends: '+t(j.stars)+' (3 stars) or '+t(j.r72)+' (72 minutes)\\nUsing now: '+t(j.e)+(j.on?'':'\\nThe Kosel will NOT open by itself.');
  for(const [i,on] of [['sh72',j.end==='72'],['shst',j.end!=='72'],['shon',j.on],['shoff',!j.on]]){$(i).classList.toggle('on',on);$(i).setAttribute('aria-pressed',on);}}
-let SCHL=[];const SCN=[['scores',"Last night's NHL scores"],['next','Next Islanders game'],['standings','Standings'],['planes','Planes'],['kosel','The Kosel'],['weather','Weather',1],['wear','What to wear',1]],SCD=['Sun','Mon','Tue','Wed','Thu','Fri','Shabbos'];
+let SCHL=[];const SCN=[['scores',"Last night's NHL scores"],['next','Next Islanders game'],['standings','Standings'],['planes','Planes'],['kosel','The Kosel'],['weather','Weather',1],['wear','What to wear',1]],SCD=['Sun','Mon','Tue','Wed','Thu','Fri','Shabbos','Yom Tov'];
 function scDraw(){$('scl').innerHTML=SCHL.length?SCHL.map((s,i)=>`<div class=card><div class=row style="border:0;padding-top:0"><div class=lab><b>${s.days.length?s.days.map(d=>SCD[d]).join(', '):'No day picked'}</b></div><div class=seg><button class="${s.on?'on':''}" onclick="scSet(${i},'on',true)">On</button><button class="${s.on?'':'on'}" onclick="scSet(${i},'on',false)">Off</button></div></div><div class=cap>Days</div><div class=chips>${SCD.map((d,j)=>`<button class="${s.days.includes(j)?'on':''}" onclick="scTog(${i},'days',${j})">${d}</button>`).join('')}</div><div class=cap>From and until</div><input type=time value="${s.from}" aria-label="From" onchange="scSet(${i},'from',this.value)"><input type=time value="${s.to}" aria-label="Until" onchange="scSet(${i},'to',this.value)"><div class=cap>Show</div><div class=chips>${SCN.map(([q,n,soon])=>`<button class="${s.show.includes(q)?'on':''}" onclick="scTog(${i},'show','${q}')">${n}${soon?' (when ready)':''}</button>`).join('')}</div><div class=o style="color:#ffc0a0">${scBad(s)}</div><button class=stop onclick="scDel(${i})">Delete this time</button></div>`).join(''):'<div class=card>Nothing is scheduled.</div>';}
 const scBad=s=>!s.days.length?'Pick at least one day.':!s.from||!s.to?'Pick both times.':s.to<=s.from?'The second time has to be later than the first.':!s.show.length?'Pick at least one thing to show.':'';
 async function scSave(){scDraw();if(SCHL.some(scBad))return;try{const r=await fetch('/schedule/set',{method:'POST',body:JSON.stringify({slots:SCHL})});if(!r.ok)throw 0;SCHL=(await r.json()).slots;scDraw();bar('✔ Saved.');}catch(e){bar('✖ No answer from the jumbotron. Not saved.',RED);}}
@@ -1485,6 +1547,14 @@ class H(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if path in ('/screen/try', '/screen/keep', '/screen/back') and self.local_only():
+            try: j = screen_try() if path.endswith('try') else {'ok': screen_keep()} if path.endswith('keep') else (screen_back(), {'ok': True})[1]
+            except Exception as e: j = {'ok': False, 'msg': str(e)}
+            return self.send_bytes(json.dumps(j), 'application/json')
+        if path == '/screen/undo':
+            try: m = screen_undo()
+            except Exception as e: m = 'That did not work: %s' % e
+            return self.send_bytes(json.dumps({'msg': m}), 'application/json')
         if path == '/weather/speed' and self.local_only():   # the weather speed test, sent by the jumbotron screen when it is done
             try:
                 n = int(self.headers.get('Content-Length') or 0); r = json.loads(self.rfile.read(min(n, 20000)) or b'{}'); r['at'] = time.time()
@@ -1733,6 +1803,7 @@ if __name__ == '__main__':
     if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': threading.Thread(target=auto_update_loop, daemon=True).start()
     threading.Thread(target=track_loop, daemon=True).start()
     if LEDS: LEDS.start()
+    threading.Thread(target=screen_boot, daemon=True).start()
     if os.environ.get('JUMBO_NO_AUTOUPDATE') != '1': start_watchdog()
     if POWER:
         try: POWER.start()
