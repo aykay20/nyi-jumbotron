@@ -319,7 +319,7 @@ function renderTable(){
   scr.style.setProperty('--dur',S.dur+'ms');
   if(!L.length){view.innerHTML=quietCard();return}
   const f=facts(L[idx]);want(f.p,true);
-  view.innerHTML=CARD[forceBroadcast?'broadcast':S.style](f,L)+btns(`<button class="sbtn" data-act="map">${arrowSvg(45,'#fff',18)} Map</button>`)+homeNote();
+  view.innerHTML=CARD[forceBroadcast?'broadcast':S.style](f,L)+btns(`<button class="sbtn" data-act="map">${arrowSvg(45,'#fff',18)} Map</button><button class="sbtn" data-act="side">Side view</button>`)+homeNote();
 }
 const homeNote=()=>HOME?'':`<div style="position:absolute;left:36px;bottom:30px;font-size:12px;color:#ffd08a;z-index:6">House not set yet: centered on JFK (Settings, Home spot)</div>`;
 function tick(){clearTimeout(timer);if(S.mode!=='table'||showSet||alertOn||(FOL&&FOL.on))return;timer=setTimeout(()=>{timer=null;const L=cyc();if(L.length<=1){idx=0;render(true);return;}idx=(idx+1)%L.length;if(idx===0)pinned=null;render()},S.dur)}
@@ -464,7 +464,7 @@ function renderMapUI(){
     ${r?`<div style="position:absolute;left:16px;top:14px;font-family:'JetBrains Mono';color:#3dff8a;font-size:13px;letter-spacing:2px;line-height:1.6;text-shadow:0 0 6px #000">APPROACH RADAR · ${HOME?'HOME':'JFK'}<br><span style="color:#2a9a60">${count} CONTACTS · SWEEP ${S.sweep}s · ${clock()}</span></div>`
       :`<div class="bug"><span style="background:#f47a2a">LIVE</span><span style="background:#fff;color:#071634">AIRSPACE · ${count} PLANES</span><span style="background:#071634">${clock()}</span></div>`}
     ${S.altcol&&!r?`<div class="legend"><span><i style="background:#ff5a3d"></i>Under ${U.alt(3000)}</span><span><i style="background:#ffc53d"></i>${U.alt(3000)}–${U.alt(10000)}</span><span><i style="background:#5be37d"></i>${U.alt(10000)}–${U.alt(20000)}</span><span><i style="background:#5ec8ff"></i>Over ${U.alt(20000)}</span></div>`:''}
-    ${f?(logFor===f.hex?logPanel(f):panel(f)):btns(`${far||!HOME?'':''}<button class="sbtn" data-act="home">⌂ House</button><button class="sbtn" data-act="table">▣ Cards</button>`)+(MAP&&MAP.getZoom()<5.5?`<div class="hint" style="left:70px">Showing planes within 250 nm of the middle of the map. Zoom in for more.</div>`:`<div class="hint" style="left:70px;${r?"background:#020a06;border-color:#3dff8a;color:#3dff8a;font-family:'JetBrains Mono';font-size:13px":''}">${r?'TAP A CONTACT FOR DETAILS':'Tap a plane for its facts · drag to explore the world'}</div>`)}
+    ${f?(logFor===f.hex?logPanel(f):panel(f)):btns(`${far||!HOME?'':''}<button class="sbtn" data-act="home">⌂ House</button><button class="sbtn" data-act="table">▣ Cards</button><button class="sbtn" data-act="side">Side view</button>`)+(MAP&&MAP.getZoom()<5.5?`<div class="hint" style="left:70px">Showing planes within 250 nm of the middle of the map. Zoom in for more.</div>`:`<div class="hint" style="left:70px;${r?"background:#020a06;border-color:#3dff8a;color:#3dff8a;font-family:'JetBrains Mono';font-size:13px":''}">${r?'TAP A CONTACT FOR DETAILS':'Tap a plane for its facts · drag to explore the world'}</div>`)}
   </div>`;
   view.classList.add('passthru');wire();
 }
@@ -476,6 +476,43 @@ function renderMap(){
   renderMapUI();refreshMarkers();
   if(S.skin==='radar')radarLoop();
 }
+
+/* ---------- side view: every plane at its real height above the house, with the real air around it ---------- */
+// left and right is how far west or east of the house it is (20 miles each way). The air comes from geek.py on the Pi, once an hour
+let AIR=null,airAsk=0,svRaf=0,svBg=null,svT0=0,svHits=[];const SVM=20,sv=$('sv'),svY=f=>540-Math.max(0,f)/45000*448;
+function jet(g,x,y,s,d,al){g.save();g.globalAlpha=al;g.translate(x,y);g.scale(s*d,s);const f=g.createLinearGradient(0,-7,0,8);f.addColorStop(0,'#ffffff');f.addColorStop(.6,'#dfe7f3');f.addColorStop(1,'#8d9cb5');g.fillStyle='#b4c0d3';g.beginPath();g.moveTo(-34,-3);g.lineTo(-47,-23);g.lineTo(-38,-23);g.lineTo(-20,-5);g.fill();g.fillStyle=f;g.beginPath();g.moveTo(-48,-4);g.quadraticCurveTo(-30,-7.5,0,-7.5);g.lineTo(30,-7.5);g.quadraticCurveTo(46,-6,51,1);g.quadraticCurveTo(46,6,30,6.5);g.lineTo(-10,6.5);g.quadraticCurveTo(-32,5,-48,-4);g.fill();g.fillStyle='#6c7c98';g.beginPath();g.moveTo(10,2);g.lineTo(-12,15);g.lineTo(-20,15);g.lineTo(-8,2);g.fill();g.fillStyle='#93a2bb';g.beginPath();g.roundRect(-2,7,17,7,3.5);g.fill();g.fillStyle='rgba(40,60,95,.75)';for(let i=0;i<13;i++)g.fillRect(-22+i*4.4,-3.6,2,2.6);g.beginPath();g.moveTo(41,-4);g.lineTo(46.5,-.8);g.lineTo(39,-.8);g.fill();g.restore();}
+function airAt(f,k){const L=AIR&&AIR.d&&AIR.d.L;if(!L)return null;if(f<=L[0][0])return k===1&&AIR.d.ground!=null?AIR.d.ground+(L[0][1]-AIR.d.ground)*Math.max(0,f)/L[0][0]:L[0][k];for(let i=1;i<L.length;i++)if(f<=L[i][0]){const q=(f-L[i-1][0])/(L[i][0]-L[i-1][0]);let a=L[i-1][k],b=L[i][k];if(k===3){const D=((b-a+540)%360)-180;return (a+D*q+360)%360}return a+(b-a)*q}return L[L.length-1][k]}
+function airPoll(){const n=nowMs();if(n<airAsk&&airAsk-n<9e5)return;airAsk=n+(AIR&&AIR.d?6e5:45e3);const h=home();fetch(`/weather/aloft?lat=${h.lat.toFixed(3)}&lon=${h.lon.toFixed(3)}`,{cache:'no-store'}).then(r=>r.json()).then(j=>{if(j.d){AIR=j;svBg=null}}).catch(()=>{})}
+Promise.all([500,600,700].map(w=>document.fonts.load(w+' 40px Fig','8'))).then(()=>{svBg=null}).catch(()=>{});
+const svDeg=v=>v==null?'':(Math.round(v)+'°').replace('-','\u2212');
+function svText(g,s,x,y,z,w,al,a,col){if(a<=0||!s)return;g.globalAlpha=a==null?1:a;g.font=`${w||600} ${z}px Fig,Barlow,sans-serif`;g.textAlign=al||'left';g.fillStyle=col||'#fff';g.shadowColor='rgba(0,6,24,.75)';g.shadowBlur=z*.4;g.shadowOffsetY=1;g.fillText(s,x,y);g.shadowColor='transparent';g.shadowBlur=0;g.shadowOffsetY=0;g.globalAlpha=1}
+function svBack(){const c=document.createElement('canvas');c.width=1024;c.height=600;const g=c.getContext('2d'),W=1024,H=600,s=g.createLinearGradient(0,60,0,560),A=AIR&&AIR.d,nt=isNight()||new Date(nowMs()).getHours()>=18||new Date(nowMs()).getHours()<6;
+ (nt?[[0,'#02040f'],[.3,'#07132f'],[.62,'#12305f'],[.88,'#2a5486'],[1,'#466f98']]:[[0,'#050b22'],[.3,'#10296a'],[.62,'#2f6fc0'],[.88,'#86b9e2'],[1,'#cfe0ea']]).forEach(([k,q])=>s.addColorStop(k,q));g.fillStyle=s;g.fillRect(0,0,W,H);
+ for(let i=0;i<(nt?150:70);i++){g.globalAlpha=(nt?.75:.5)*(1-i/(nt?170:70));g.fillStyle='#fff';g.fillRect((i*197)%W,(i*61)%(nt?330:170),1.5,1.5)}g.globalAlpha=1;
+ const gr=g.createLinearGradient(0,540,0,600);gr.addColorStop(0,nt?'#101d31':'#20344e');gr.addColorStop(1,'#0a1422');g.fillStyle=gr;g.beginPath();g.moveTo(0,545);for(let i=0;i<=64;i++)g.lineTo(i*16,543-Math.abs(Math.sin(i*.31)*4+Math.sin(i*.83+2)*4));g.lineTo(W,H);g.lineTo(0,H);g.fill();
+ g.fillStyle='#0a1422';g.beginPath();for(const [x,y]of[[488,543],[488,520],[480,520],[512,499],[544,520],[536,520],[536,543]])g.lineTo(x,y);g.fill();g.fillStyle='#ffd27a';g.fillRect(498,524,9,9);g.fillRect(517,524,9,9);
+ for(const f of[10000,20000,30000,40000]){const y=svY(f);g.globalAlpha=.2;g.fillStyle='#fff';g.fillRect(150,y,W-300,1);g.globalAlpha=1;svText(g,f.toLocaleString()+' ft',28,y+7,20,500,'left',.9);svText(g,svDeg(airAt(f,1)),W-28,y+9,28,700,'right')}
+ if(A){if(A.freeze>700&&A.freeze<44000){const y=svY(A.freeze),d=[10000,20000,30000,40000].some(f=>Math.abs(svY(f)-y-22)<22)?-10:26;g.strokeStyle='#d8f3ff';g.lineWidth=2.2;g.setLineDash([12,9]);g.beginPath();for(let x=0;x<=W;x+=8)g.lineTo(x,y+Math.sin(x*.012)*4);g.stroke();g.setLineDash([]);svText(g,'Freezing line, '+(Math.round(A.freeze/100)*100).toLocaleString()+' ft',28,y+d,19,600);svText(g,'32°',W-28,y+d,22,700,'right')}
+  const J=A.L.filter(l=>l[0]>20000).sort((a,b)=>b[2]-a[2])[0];if(J&&J[2]>=60)svText(g,(J[2]>=90?'Jet stream, ':'Fastest wind, ')+J[2]+' mph',512,svY(J[0])-10,21,600,'center',.95,'#d6e9ff')}
+ svText(g,'Your house'+(A&&A.ground!=null?', '+svDeg(A.ground):''),512,578,23,700,'center');svText(g,SVM+' miles west',28,580,17,500,'left',.85);svText(g,SVM+' miles east',W-138,580,17,500,'right',.85);
+ const sd=g.createLinearGradient(0,0,0,92);sd.addColorStop(0,'rgba(3,9,24,.8)');sd.addColorStop(1,'rgba(3,9,24,0)');g.fillStyle=sd;g.fillRect(0,0,W,92);svText(g,'Side view',28,50,34,700);return svBg=c}
+const svCloud=(()=>{let c;return()=>{if(c)return c;c=document.createElement('canvas');c.width=420;c.height=120;const q=c.getContext('2d');q.filter='blur(9px)';let s=5;const r=()=>(s=(s*16807)%2147483647)/2147483647;for(let i=0;i<34;i++){const x=50+r()*320,y=74-r()*34*Math.sin((x-50)/320*3.14);q.fillStyle=`rgba(${225+r()*30|0},${232+r()*20|0},250,.34)`;q.beginPath();q.arc(x,y,16+r()*20,0,7);q.fill()}return c}})();
+function svList(){const h=home(),k=69.1*Math.cos(h.lat*Math.PI/180);return[...PL.values()].filter(p=>!p.ground&&p.alt>250&&passes(p)).map(p=>{const q=pos(p),e=(q.lon-h.lon)*k,n=(q.lat-h.lat)*69.1;return{p,e,n,m:Math.hypot(e,n)}}).filter(q=>Math.abs(q.e)<SVM+1&&Math.abs(q.n)<SVM).sort((a,b)=>a.m-b.m).slice(0,14)}
+function sideDraw(now){svRaf=0;if(S.mode!=='side'||(FOL&&FOL.on)){return}svRaf=setTimeout(()=>requestAnimationFrame(sideDraw),62);if(alertOn||showSet||document.hidden)return;const g=sv.getContext('2d'),W=1024,t=(now-svT0)/1000,A=AIR&&AIR.d;g.drawImage(svBg||svBack(),0,0);
+ const cc=A?A.cloud:[0,0,0];[[0,4200,3],[1,13500,3],[2,27500,3]].forEach(([i,f,n])=>{const v=(cc[i]||0)/100;if(v<.12)return;const N=Math.round(1+v*5);for(let j=0;j<N;j++){const z=(i===2?300:260)+((j*83)%5)*34,x=((j*1024/N*1.25+i*170+t*(4+i*5))%(W+400))-400;g.globalAlpha=(i===2?.34:.72)*(.55+.45*v);g.drawImage(svCloud(),x,svY(f+((j*37)%7-3)*(i?420:300))-z*.17,z,z*(i===2?.17:.27))}});g.globalAlpha=1;
+ if(A)for(let i=0;i<30;i++){const f=17000+((i*7919)%26000),sp=airAt(f,2)||0,di=Math.sin((airAt(f,3)||0)*Math.PI/180);if(sp<45||Math.abs(di)<.2)continue;const y=svY(f),dir=di<0?1:-1,L=40+sp*.6,span=W+260,X=(((i*263+t*sp*1.3)%span)),x=dir>0?X-200:W+200-X,q=g.createLinearGradient(x,0,x+dir*L,0);q.addColorStop(0,'rgba(255,255,255,0)');q.addColorStop(1,`rgba(190,225,255,${.08+.16*Math.min(1,Math.max(0,(sp-60)/90))})`);g.strokeStyle=q;g.lineWidth=1.5;g.beginPath();g.moveTo(x,y);g.lineTo(x+dir*L,y);g.stroke()}
+ const Q=svList();svHits=[];if(sel&&!Q.some(q=>q.p.hex===sel))sel=null;const used=[];
+ Q.map(q=>{const x=512+q.e/SVM*474,y=svY(q.p.alt),sn=Math.sin(q.p.trk*Math.PI/180);return{...q,x,y,d:sn>=0?1:-1,sq:Math.max(.42,Math.abs(sn)),z:({A1:.5,A2:.62,A3:.9,A4:.98,A5:1.16}[q.p.cat]||.84)*(1-q.m/SVM*.18)}}).forEach(q=>{q.f=facts(q.p);const on=q.p.hex===sel,name=(q.f.pvt?q.p.r||'Private plane':(q.f.al+' '+q.f.fn).trim()).replace(/ (Airlines|Air Lines|Airways)\b/,''),w=Math.max(70,name.length*10.4),by=q.y+34;q.name=name;q.lab=on||(q.y<510&&!used.some(u=>Math.abs(u.x-q.x)<(u.w+w)/2&&Math.abs(u.y-by)<46)&&!used.some(u=>Math.abs(u.px-q.x)<w/2+34&&Math.abs(u.py-by-6)<26));used.push({x:q.lab?q.x:-999,y:by,w,px:q.x,py:q.y});q.w=w;svHits.push(q)});
+ for(const q of[...svHits].sort((a,b)=>(a.p.hex===sel)-(b.p.hex===sel)||b.m-a.m)){const on=q.p.hex===sel,a=(sel&&!on?.4:1)*Math.min(1,t*2);if(q.p.alt>26000&&(airAt(q.p.alt,1)??0)<-38){const L=250*q.sq,x1=q.x-q.d*44*q.z*q.sq,x0=x1-q.d*L,c=g.createLinearGradient(x0,0,x1,0);c.addColorStop(0,'rgba(255,255,255,0)');c.addColorStop(1,'rgba(255,255,255,.5)');g.fillStyle=c;g.globalAlpha=a;for(const o of[-2,3])g.fillRect(Math.min(x0,x1),q.y+o,L,2);g.globalAlpha=1}
+  if(on){g.strokeStyle='#ff8a3c';g.lineWidth=3;g.beginPath();g.ellipse(q.x,q.y-4,66,32,0,0,7);g.stroke()}
+  g.save();g.translate(q.x,q.y);const up=Math.max(-9,Math.min(9,q.p.vr/170));g.rotate(-up*Math.PI/180*q.d);g.scale(q.sq,1);jet(g,0,0,q.z,q.d,a);g.restore();
+  if(q.lab&&!on){const X=Math.max(q.w/2+8,Math.min(W-q.w/2-8,q.x));svText(g,q.name,X,q.y+33,18.5,700,'center',a);const o=airAt(q.p.alt,1);if(o!=null)svText(g,svDeg(o)+' outside',X,q.y+53,16.5,600,'center',a,'#ffe2a8')}
+  if(on){const f=q.f,o=airAt(q.p.alt,1),ws=airAt(q.p.alt,2),wd=airAt(q.p.alt,3),tail=ws==null?null:-ws*Math.cos((wd-q.p.trk)*Math.PI/180),cty=x=>x&&(x.municipality||x.name)||'',L=[[q.name,23,700],[f.o&&f.d?cty(f.o)+' to '+cty(f.d):f.type,19,600],[Math.round(q.p.alt/100)*100>=1000?(Math.round(q.p.alt/100)*100).toLocaleString()+' feet, '+(q.p.vr>300?'climbing':q.p.vr<-300?'coming down':'level'):Math.round(q.p.alt)+' feet',19,500],...(o!=null?[[svDeg(o)+' outside the window',19,600,'#ffe2a8']]:[]),...(tail==null||Math.abs(tail)<8?[]:[[Math.round(Math.abs(tail))+' mph wind '+(tail>0?'pushing it along':'slowing it down'),19,500]]),[Math.round(q.p.gs*1.15078)+' mph over the ground',19,500]];
+   g.font='700 23px Fig';let w=0;for(const l of L){g.font=`${l[2]} ${l[1]}px Fig`;w=Math.max(w,g.measureText(l[0]).width)}w=Math.min(420,w+38);const h=26+L.length*28,X=q.x+82+w>W-10?q.x-82-w:q.x+82,Y=Math.max(84,Math.min(520-h,q.y-h/2));g.fillStyle='rgba(8,21,47,.95)';g.beginPath();g.roundRect(Math.max(8,X),Y,w,h,14);g.fill();L.forEach((l,i)=>svText(g,l[0],Math.max(8,X)+18,Y+34+i*28,l[1],l[2],'left',1,l[3]))}}
+ if(!Q.length)svText(g,'No planes within '+SVM+' miles right now',512,300,27,600,'center',.95);else if(t<9&&!sel)svText(g,'Tap a plane to see where it is going',512,82,17,500,'center',.8*Math.min(1,9-t));if(!A&&t>6)svText(g,'No temperatures right now',W-28,92,16,500,'right',.7)}
+function renderSide(){airPoll();sv.style.display='block';view.innerHTML=`<div class="svui"><button class="sbtn" data-act="table">Cards</button><button class="sbtn" data-act="map">Map</button><button class="sbtn on">Side view</button></div>`+btns('');if(!svRaf){svT0=performance.now();svBg=null;svRaf=requestAnimationFrame(sideDraw)}}
+sv.onclick=e=>{const b=sv.getBoundingClientRect(),x=(e.clientX-b.left)/b.width*1024,y=(e.clientY-b.top)/b.height*600;let m=null,n=66;for(const q of svHits){const d=Math.min(Math.hypot(q.x-x,q.y-y),Math.hypot((q.x-x)*.7,q.y+34-y));if(d<n){n=d;m=q}}sel=m&&m.p.hex!==sel?m.p.hex:null};
+setInterval(()=>{if(S.mode==='side'){airPoll();svBg=null;if(!svRaf)renderSide()}},6e4);
 
 /* ---------- radar scope ---------- */
 let sweep=0,lastT=0,raf=0;
@@ -977,7 +1014,7 @@ function setBody(){
     +`<div style="margin:4px 0 10px">${kb}</div>`
     +row('',`<button data-act="follow" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Follow this flight</button>${FOL&&FOL.on?`<button data-act="unfollow">Stop following ${esc(FOL.q)}</button>`:''}`,
       esc(folMsg)||'Type the flight number like B6 123 or JBU123. You can also do this from a phone or computer on your Wi-Fi: type '+(MYIP?MYIP+':8765':'the jumbotron\'s address')+'/track into the browser. During an Islanders game the hockey screen wins; the flight comes back after.');}
-  case 'modes':return row('Main modes',`<button data-m="table" aria-pressed="${S.mode==='table'}">Table mode ★</button><button data-m="map" aria-pressed="${S.mode==='map'}">Map mode ★</button>`)
+  case 'modes':return row('Main modes',`<button data-m="table" aria-pressed="${S.mode==='table'}">Table mode ★</button><button data-m="map" aria-pressed="${S.mode==='map'}">Map mode ★</button><button data-m="side" aria-pressed="${S.mode==='side'}">Side view</button>`)
    +row('Extra modes',`<button data-m="spotter" aria-pressed="${S.mode==='spotter'}">Spotter</button><button data-m="stats" aria-pressed="${S.mode==='stats'}">Today's stats</button><button data-m="board" aria-pressed="${S.mode==='board'}">JFK board</button><button data-m="runway" aria-pressed="${S.mode==='runway'}">Runway mode</button><button data-m="team" aria-pressed="${S.mode==='team'}">🏒 Islanders plane</button>`,'Spotter points you to the nearest plane in the sky. Stats counts the day. JFK board lists planes coming and going. Runway shows which JFK runways are in use.')
    +row('Table look',`<button data-st="broadcast" aria-pressed="${S.style==='broadcast'}">TV broadcast ★</button><button data-st="clean" aria-pressed="${S.style==='clean'}">Clean</button><button data-st="board" aria-pressed="${S.style==='board'}">Flip board</button><button data-st="radar" aria-pressed="${S.style==='radar'}">Green radar</button>`)
    +row('Map look',`<button data-sk="broadcast" aria-pressed="${S.skin==='broadcast'}">TV broadcast ★</button><button data-sk="radar" aria-pressed="${S.skin==='radar'}">Radar</button>`)
@@ -1062,8 +1099,9 @@ function render(soft){
   const m=S.mode;
   if(picking){renderPick();wire();return}
   if(m!=='map'){$('map').classList.remove('on');rc.style.display='none'}
+  if(m!=='side'||(FOL&&FOL.on))sv.style.display='none';
   if(FOL&&FOL.on){$('map').classList.remove('on');rc.style.display='none';renderFollow()}
-  else ({table:renderTable,map:renderMap,spotter:renderSpotter,stats:renderStats,board:renderBoard,runway:renderRunway,team:renderTeam}[m]||renderTable)();
+  else ({table:renderTable,map:renderMap,side:renderSide,spotter:renderSpotter,stats:renderStats,board:renderBoard,runway:renderRunway,team:renderTeam}[m]||renderTable)();
   if(showSet)view.insertAdjacentHTML('beforeend',setHTML());
   if(fails>=3)view.insertAdjacentHTML('beforeend',`<div class="warnbar">CAN'T REACH THE PLANE DATA RIGHT NOW · TRYING AGAIN</div>`);
   wire();if(!keepTimer)tick();dimNow();
@@ -1075,6 +1113,7 @@ function wire(){
   view.querySelectorAll('[data-act]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.act;
     if(a==='set'){showSet=true}else if(a==='done'){showSet=false}
     else if(a==='map'){alertBack=null;S.mode='map';sel=null;saveCfg();render();fitHome();poll();return}
+    else if(a==='side'){alertBack=null;S.mode='side';sel=null;saveCfg();render();poll();return}
     else if(a==='table'){alertBack=null;S.mode='table';sel=null;saveCfg()}
     else if(a==='close'){sel=null;logFor=null;refreshMarkers()}
     else if(a==='home'){fitHome()}
@@ -1127,6 +1166,7 @@ function afterData(){
   if(S.mode==='map'){if(!showSet){renderMapUI();refreshMarkers();if(fails>=3)view.insertAdjacentHTML('beforeend',`<div class="warnbar">CAN'T REACH THE PLANE DATA RIGHT NOW · TRYING AGAIN</div>`);wire()}
     if(MAP&&MAP.getZoom()>=9)mapPlanes().slice(0,40).forEach(p=>want(p))}
   else if(S.mode==='table'){if(!showSet){const L=cyc(),q=!!view.querySelector('[data-quiet]');if(q||!L.length||!view.querySelector('.card'))render(true)}}
+  else if(S.mode==='side'){if(!showSet)for(const q of svHits)want(q.p,q.p.hex===sel)}
   else if(!showSet)render(true);
 }
 function afterInfo(p){

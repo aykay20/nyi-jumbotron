@@ -1591,9 +1591,11 @@ function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLA
  const allOk=steps.length&&steps.every(s=>s.ok);T(allOk?'ALL GOOD · PLAYING THE GOAL NEXT':'SOMETHING FAILED · SEND A PHOTO OF THIS SCREEN',512,560,'900 26px BS',allOk?ORANGE:'#ff8a8a','center',3);}
 
 // --- commands from the phone/computer page (check now) ---
-async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;const c=j.cmd;
+// something was saved on the control page: use it right away instead of waiting for the next look
+let SETSEEN=null;function setNew(){widAsk=0;schAsk=0;shbAsk=0;if(WTH&&WTHR)WTH.contentWindow.postMessage({wx:'set'},'*');}
+async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(j.set!==SETSEEN){const f=SETSEEN===null;SETSEEN=j.set;if(!f)setNew();}if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;const c=j.cmd;
   if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='wxtest')wxTest();else if(c==='stop'){wxClose();closeCredits();if(TEST)stopTest();else clearScenes();}
-  else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();else if(c==='planes'){WTH_AT=0;wthSave();WPL=Date.now()+30*60e3;koClose();}else if(c==='weather')wthOpen();else if(c==='wx_first'){SNOW1={line:'First snow of the winter',at:'This is a test'};clearScenes();if(KO_AT)koClose();FT_OFF=0;snowAt=Date.now();snowTry=true;}else if(c==='missed'){const id=lastGameId(),g=((S.sched&&S.sched.games)||[]).find(q=>q.id===id);if(g)missShow([g],true);}else if(c==='normal')backToNormal();else if(/^wv_[a-z]+$/.test(c||''))wthOpen(null,c.slice(3));else if(/^wx_[a-z0-9]+$/.test(c||''))wthOpen(c.slice(3));
+  else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();else if(c==='planes'){WTH_AT=0;wthSave();WPL=Date.now()+30*60e3;koClose();}else if(c==='planeside'){WTH_AT=0;wthSave();WPL=Date.now()+30*60e3;koClose();clearScenes();FT_OFF=0;ftMode('side');}else if(c==='weather')wthOpen();else if(c==='wx_first'){SNOW1={line:'First snow of the winter',at:'This is a test'};clearScenes();if(KO_AT)koClose();FT_OFF=0;snowAt=Date.now();snowTry=true;}else if(c==='missed'){const id=lastGameId(),g=((S.sched&&S.sched.games)||[]).find(q=>q.id===id);if(g)missShow([g],true);}else if(c==='normal')backToNormal();else if(/^wv_[a-z]+$/.test(c||''))wthOpen(null,c.slice(3));else if(/^wx_[a-z0-9]+$/.test(c||''))wthOpen(c.slice(3));
   else if(c==='kosel'){koOpen();KO_CAM=KO_CAMS.findIndex(k=>k[1]==='earthcam');KO_PICK=false;koSave();koDraw();}
   else if(/^snd_(horn|opp|period|song|hype|penalty|penalty_opp|fight)$/.test(c||''))soundTest(c.slice(4));
   else if(c==='reload')safeReload();
@@ -1752,12 +1754,16 @@ function friTick(){const n=Date.now(),ok=friOn();if(FP){if(!ok||n-FP.t>FRI_FOR+(
  if(!ok||(friLast&&n-friLast<FRI_EVERY&&n>=friLast)||!wthOK())return false;
  if(WTHK){FP={t:n,up:true,un:WTHK};wth('friday');WTH.style.zIndex=13;return true;}
  FP={t:n,up:false};wth('friday');Object.assign(WTH.style,{transition:'opacity .6s',opacity:'0',zIndex:13,pointerEvents:'none'});return true;}
+// the Showroom's side view of the planes: afterwards, Back to normal puts the plane screen back the way it was
+let FTWAS=null;function ftMode(m,n=0){const f=FT&&FT.contentWindow&&FT.contentWindow.__ft;if(f&&f.S){if(m==='side'&&f.S.mode!=='side')FTWAS=f.S.mode;f.go(m);}else if(n<25)setTimeout(()=>ftMode(m,n+1),400);}
 let WPL=0;function wthOpen(pv,vw){friEnd();closeMenu();closeCredits();if(KO_AT)koClose();clearScenes();WTH_AT=Date.now();WPL=0;wthSave();FT_OFF=0;if(pv||vw){WTHK='';if(ftWanted())wth('all',pv,vw);}}
-function backToNormal(){wxClose();closeMenu();closeCredits();friEnd();if(TEST)stopTest();clearScenes();snowAt=0;WTH_AT=0;wthSave();WPL=0;FT_OFF=0;if(!(SHB&&SHB.on&&Date.now()>=SHB.s*1000&&Date.now()<SHB.e*1000)&&KO_AT)koClose();}
+function backToNormal(){if(FTWAS){ftMode(FTWAS);FTWAS=null;}wxClose();closeMenu();closeCredits();friEnd();if(TEST)stopTest();clearScenes();snowAt=0;WTH_AT=0;wthSave();WPL=0;FT_OFF=0;if(!(SHB&&SHB.on&&Date.now()>=SHB.s*1000&&Date.now()<SHB.e*1000)&&KO_AT)koClose();}
 // true when the weather should be on: opened by hand, or its turn by itself
 // what shows by itself when there is no game: planes, the weather, the Kosel, or a few of them taking turns, 10 minutes each
-const idleNow=()=>WIDLE[Math.floor(Date.now()/600e3)%WIDLE.length]||'planes';
-function idlePoll(){const n=Date.now();if(n>widAsk||widAsk-n>6e5){widAsk=n+30e3;fetch('/weather/set',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(Array.isArray(j.idle)&&j.idle.length&&j.idle.join()!==WIDLE.join()){WIDLE=j.idle;try{localStorage.setItem('jt.idle',WIDLE.join());}catch(e){}}}).catch(()=>{});}}
+let ID0=0,IDX=0;const idleNow=()=>WIDLE[(Math.max(0,Math.floor((Date.now()-ID0)/600e3))+IDX)%WIDLE.length]||'planes';
+// a new choice on the control page beats whatever was opened by hand before it (except the Kosel on Shabbos), and what was just added goes first
+function idleSet(L){const add=L.findIndex(q=>!WIDLE.includes(q));WIDLE=L;ID0=Date.now();IDX=Math.max(0,add);WTH_AT=0;wthSave();WPL=0;if(KO_AT&&!(SHB&&SHB.on&&Date.now()>=SHB.s*1000&&Date.now()<SHB.e*1000))koClose();if(FT_OFF>Date.now()&&!S.scene&&!S.queue.length)FT_OFF=0;try{localStorage.setItem('jt.idle',L.join());}catch(e){}}
+function idlePoll(){const n=Date.now();if(n>widAsk||widAsk-n>6e5){widAsk=n+30e3;fetch('/weather/set',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(Array.isArray(j.idle)&&j.idle.length&&j.idle.join()!==WIDLE.join())idleSet(j.idle);}).catch(()=>{});}}
 const koIdle=()=>!KO_AT&&!WTH_AT&&WPL<=Date.now()&&idleNow()==='kosel'&&ftWanted();
 function wthWanted(){const n=Date.now();
  if(WTH_AT&&(n-WTH_AT>30*3600e3||KO_AT>WTH_AT)){WTH_AT=0;wthSave();}

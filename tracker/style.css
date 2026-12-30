@@ -210,3 +210,6 @@ body.oskopen .set .body{padding-bottom:300px}
 .isspill{background:#1d5fd0;color:#fff;padding:8px 16px;border-radius:999px;font-weight:800;letter-spacing:2px}
 .isscd{font-family:'Barlow Condensed';font-weight:800;font-size:44px;line-height:1;color:#fff}
 .issl{font-size:20px;color:#dfe7f5}.issl b{color:#f47a2a;text-transform:uppercase}.issl.small{font-size:15px;color:#9fb4d8}
+
+@font-face{font-family:Fig;src:url(../weather/fig.woff2) format('woff2');font-weight:300 900}
+.svui{position:absolute;right:14px;top:14px;display:flex;gap:8px;z-index:6;pointer-events:auto}.svui .sbtn.on{background:#f47a2a;border-color:#f47a2a;color:#1a0c02;font-weight:700}
