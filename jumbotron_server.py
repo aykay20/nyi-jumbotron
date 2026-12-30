@@ -3,7 +3,7 @@
 #  - shows the screen files to the browser
 #  - fetches NHL data, logos, photos and goal-replay data for it
 #  - lets you update the jumbotron from any computer on your Wi-Fi: http://<pi address>:8765/update
-import math, http.server, socketserver, urllib.request, urllib.parse, urllib.error, os, time, threading, json, socket, zipfile, io, shutil, tempfile, sys
+import math, datetime, http.server, socketserver, urllib.request, urllib.parse, urllib.error, os, time, threading, json, socket, zipfile, io, shutil, tempfile, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 NHL = os.environ.get('JUMBO_NHL', 'https://api-web.nhle.com/v1/')
 IMG_HOSTS = ('assets.nhle.com',)
@@ -586,6 +586,71 @@ def shabbos_set(**k):
         with open(t, 'w') as f: json.dump(c, f)
         os.replace(t, SHABBOS_FILE)
     return c
+# ---- the weather: Open-Meteo for the numbers (free, no key), the National Weather Service for the warnings.
+# Every answer is kept on the Pi, so a short internet problem doesn't empty the screen; the screen says how old it is
+OPENMETEO = os.environ.get('JUMBO_METEO', 'https://api.open-meteo.com/v1/forecast'); GEOMETEO = os.environ.get('JUMBO_METEOGEO', 'https://geocoding-api.open-meteo.com/v1/search'); NWS = os.environ.get('JUMBO_NWS', 'https://api.weather.gov/alerts/active')
+WX_KEEP = os.path.join(os.path.expanduser('~'), '.jumbotron-weather-last.json'); WXSET_FILE = os.path.join(os.path.expanduser('~'), '.jumbotron-weather-set.json'); WX_MEM = {'d': None}; WX_LOCK = threading.Lock()
+WX_SHOWS = ('now', 'wear', 'hours', 'week', 'more'); WXSET_FIRST = {'places': [], 'cycle': False, 'idle': 'planes', 'shows': list(WX_SHOWS)}
+def wxset_clean(j):
+    P = []
+    for p in (j.get('places') or [])[:12]:
+        la, lo = float(p['lat']), float(p['lon']); n = ' '.join(str(p.get('name') or '').split())[:30]
+        if not (n and -90 <= la <= 90 and -180 <= lo <= 180): raise ValueError('that place is not complete')
+        P.append({'name': n, 'lat': round(la, 3), 'lon': round(lo, 3)})
+    return {'places': P, 'cycle': j.get('cycle') is True, 'idle': j.get('idle') if j.get('idle') in ('planes', 'weather', 'both') else 'planes', 'shows': [s for s in WX_SHOWS if s in (j.get('shows') or [])] or list(WX_SHOWS)}
+def wxset_get():
+    try: return wxset_clean(json.load(open(WXSET_FILE)))
+    except Exception: return dict(WXSET_FIRST)
+def wxset_save(d):
+    t = WXSET_FILE + '.tmp'
+    with open(t, 'w') as f: json.dump(d, f)
+    os.replace(t, WXSET_FILE)
+def wx_find(q):
+    j = json.loads(fetch(GEOMETEO + '?' + urllib.parse.urlencode({'name': ' '.join(q.split())[:60], 'count': 6, 'language': 'en', 'format': 'json'}), 3600)[0])
+    return [{'name': r['name'], 'where': ', '.join(x for x in (r.get('admin1'), r.get('country')) if x and x != r['name']), 'lat': r['latitude'], 'lon': r['longitude']} for r in j.get('results') or []]
+def wx_alerts(la, lo):
+    if not (17 < la < 72 and -180 <= lo < -64): return []
+    j = json.loads(_get(NWS + '?point=%.3f,%.3f' % (la, lo), {'User-Agent': '(KannerKreationsJumbotron, github.com/aykay20/nyi-jumbotron)', 'Accept': 'application/geo+json'}, 12)[0]); out = []; now = time.time()
+    def ts(s):
+        try: return datetime.datetime.fromisoformat(s).timestamp()
+        except Exception: return None
+    for f in j.get('features') or []:
+        a = f.get('properties') or {}
+        if a.get('status') != 'Actual' or a.get('messageType') == 'Cancel' or not a.get('event'): continue
+        end = ts(a.get('ends')) or ts(a.get('expires'))
+        if end and end < now: continue
+        d = re.sub(r'\s+', ' ', a.get('description') or ''); m = re.search(r'\* WHAT\.*\s*(.+?)(?= \* [A-Z]|$)', d); big = a.get('severity') in ('Extreme', 'Severe')
+        if any(o['event'] == a['event'] for o in out): continue
+        out.append({'event': a['event'], 'ends': end, 'big': big, 'text': (m.group(1) if m else a.get('headline') or d)[:420]})
+    out.sort(key=lambda o: (not o['big'], o['ends'] or 0)); return out[:6]
+def wx_now(la, lo):
+    key = '%.3f,%.3f' % (la, lo); now = time.time()
+    with WX_LOCK:
+        if WX_MEM['d'] is None:
+            try: WX_MEM['d'] = json.load(open(WX_KEEP))
+            except Exception: WX_MEM['d'] = {}
+        D = WX_MEM['d']; h = D.get(key) or {}
+        if now - h.get('at', 0) > 600 and now - h.get('try', 0) > 45:
+            h['try'] = now
+            try:
+                j = json.loads(_get(OPENMETEO + '?' + urllib.parse.urlencode({'latitude': '%.3f' % la, 'longitude': '%.3f' % lo,
+                    'current': 'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+                    'hourly': 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,snowfall,snow_depth,weather_code,is_day,wind_gusts_10m,uv_index,visibility',
+                    'daily': 'weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,snowfall_sum,uv_index_max',
+                    'temperature_unit': 'fahrenheit', 'wind_speed_unit': 'mph', 'precipitation_unit': 'inch', 'timeformat': 'unixtime', 'timezone': 'auto', 'forecast_days': 8}, safe=','), {'User-Agent': 'KannerKreationsJumbotron/9'}, 15)[0])
+                if not isinstance((j.get('current') or {}).get('temperature_2m'), (int, float)) or not (j.get('hourly') or {}).get('time') or not (j.get('daily') or {}).get('time'): raise ValueError('the answer had no numbers')
+                h.update(data=j, at=now)
+            except Exception as e: h['why'] = str(e)[:160]; problem('weather: %s' % h['why'])
+            try: h['alerts'] = wx_alerts(la, lo)
+            except Exception as e: problem('weather warnings: %s' % str(e)[:160])   # keep the last ones; the screen drops them when they run out
+            D[key] = h
+            for k in sorted(D, key=lambda k: D[k].get('at', 0))[:-14]: D.pop(k, None)
+            try:
+                with open(WX_KEEP + '.tmp', 'w') as f: json.dump(D, f)
+                os.replace(WX_KEEP + '.tmp', WX_KEEP)
+            except OSError: pass
+    if not h.get('data') or now - h.get('at', 0) > 18 * 3600: return {'why': h.get('why') or 'no answer yet', 'at': 0}
+    return {'data': h['data'], 'at': h['at'], 'alerts': h.get('alerts') or []}
 # his own weekly schedule: what the screen shows by itself, and when. Days: 0 is Sunday, 6 is Shabbos, 7 is Yom Tov
 SCHED_FILE = os.path.join(os.path.expanduser('~'), '.jumbotron-schedule.json')
 SCHED_SHOW = ('weather', 'wear', 'scores', 'next', 'standings', 'planes', 'kosel')
@@ -1265,8 +1330,8 @@ input[type=text],input[type=password]{font-size:18px;padding:10px 12px;border-ra
 .seg{display:flex;flex-wrap:wrap;gap:4px}.seg button{margin:0;background:#123c78}.seg button.on{background:#f47a2a;color:#1a0c02}.tabs{display:flex;gap:6px;margin:6px 0 16px;flex-wrap:wrap}.tabs button{margin:0;background:#0a2857}.tabs button.on{background:#fff;color:#021a42}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}.chips button{margin:0;background:#123c78;min-width:52px}.chips button.on{background:#f47a2a;color:#1a0c02}.chips button:disabled{opacity:.5;cursor:default}input[type=time]{font-size:18px;padding:10px 12px;border-radius:8px;border:0;margin:4px 8px 12px 0}.cap{font-weight:700;margin:6px 0 2px}details{border-top:1px solid #1c437f;padding:10px 0}summary{cursor:pointer;font-weight:700;padding:6px 0}[data-p]{display:none}[data-p].on{display:block}
 @media(max-width:800px){#top{position:sticky;width:auto;bottom:auto;padding:10px 10px 6px;z-index:5}#top h1{display:inline;font-size:18px;margin:0 8px 0 4px}#st{display:inline;margin:0}nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:8px}nav button{margin:0;text-align:center;font-size:14px;padding:8px 2px;min-height:42px;background:#0a2857}main{margin:0;padding:18px 14px}h2{font-size:24px}.card{padding:16px 14px}}</style></head><body>
-<div id=top><h1>Jumbotron controls</h1><span id=st>Version __V__</span><nav><button data-s=screen onclick="go('screen')">Screen</button><button data-s=test onclick="go('test')">Test</button><button data-s=lights onclick="go('lights')">Lights</button><button data-s=sound onclick="go('sound')">Sound</button><button data-s=sched onclick="go('sched')">Schedule</button><button data-s=shabbos onclick="go('shabbos')">Shabbos</button><button data-s=planes onclick="go('planes')">Planes</button><button data-s=diag onclick="go('diag')">Diagnostics</button><button data-s=update onclick="go('update')">Updates</button></nav></div>
-<main><section id=s-screen><h2>Screen</h2><p class=sub>What the jumbotron is showing, and who can touch it.</p><div class=card><h3>Put something on the screen</h3><p>Hockey still takes over by itself 1 hour before a game.</p><button class="" onclick="cmd('planes')">Planes</button><button class="" onclick="cmd('kosel')">The Kosel</button><button class="" onclick="cmd('credits')">Credits</button><button class="stop" onclick="cmd('stop')">Stop</button></div><div class=card><h3>Night mode</h3><button class="" onclick="cmd('night_on')">On</button><button class="" onclick="cmd('night_off')">Off</button></div><div class=card><h3>Screen lock</h3><p>While it's locked, touching the jumbotron does nothing without the code. Games and Shabbos still switch the screen, and this page still works.</p><div class=o id=lk>Checking…</div><div id=lk1><button class=p onclick="lock('on')">Lock the screen</button></div>
+<div id=top><h1>Jumbotron controls</h1><span id=st>Version __V__</span><nav><button data-s=screen onclick="go('screen')">Screen</button><button data-s=test onclick="go('test')">Test</button><button data-s=lights onclick="go('lights')">Lights</button><button data-s=sound onclick="go('sound')">Sound</button><button data-s=sched onclick="go('sched')">Schedule</button><button data-s=shabbos onclick="go('shabbos')">Shabbos</button><button data-s=planes onclick="go('planes')">Planes</button><button data-s=weather onclick="go('weather')">Weather</button><button data-s=diag onclick="go('diag')">Diagnostics</button><button data-s=update onclick="go('update')">Updates</button></nav></div>
+<main><section id=s-screen><h2>Screen</h2><p class=sub>What the jumbotron is showing, and who can touch it.</p><div class=card><h3>Put something on the screen</h3><p>Hockey still takes over by itself 1 hour before a game.</p><button class="" onclick="cmd('planes')">Planes</button><button class="" onclick="cmd('weather')">Weather</button><button class="" onclick="cmd('kosel')">The Kosel</button><button class="" onclick="cmd('credits')">Credits</button><button class="stop" onclick="cmd('stop')">Stop</button></div><div class=card><h3>Night mode</h3><button class="" onclick="cmd('night_on')">On</button><button class="" onclick="cmd('night_off')">Off</button></div><div class=card><h3>Screen lock</h3><p>While it's locked, touching the jumbotron does nothing without the code. Games and Shabbos still switch the screen, and this page still works.</p><div class=o id=lk>Checking…</div><div id=lk1><button class=p onclick="lock('on')">Lock the screen</button></div>
 <div id=lk2 style="display:none"><input type=password inputmode=numeric id=lkc placeholder="Lock code" autocomplete=off size=12><button class=p onclick="lock('off',{code:$('lkc').value})">Unlock</button></div>
 <details><summary id=lkt>Make a lock code</summary><p>4 to 8 numbers. You also need the access code you sign in to this page with.</p><input type=password inputmode=numeric id=lkn placeholder="New lock code" autocomplete=off size=14><input type=password id=lka placeholder="This page's access code" autocomplete=off size=22><button onclick="lock('code',{code:$('lkn').value,access:$('lka').value})">Save lock code</button></details><div class=o id=lkm></div></div></section>
 <section id=s-test><h2>Test</h2><p class=sub>Try out the game features without waiting for a game.</p><div class=card><h3>Test game</h3><p>About 7 and a half minutes: countdown, TV intro, live plays, goals, intermission and the win screen, with sound and lights.</p><button class="p" onclick="cmd('test')">Start the test game</button><button class="stop" onclick="cmd('stop')">Stop</button></div><div class=card><h3>Win screen</h3><p>The horn blasts, then the win video and song. It is loud.</p><button class="p" onclick="cmd('win')">Play the win screen</button><button class="stop" onclick="cmd('stop')">Stop</button></div><div class=card><h3>Another team's real game</h3><p>Follow any team playing tonight, to test live tracking. Type its 3 letters, like TOR. The screen shows a red TEST tag until you switch back.</p><input type=text id=tm placeholder="TOR" maxlength=3 size=5><button class=p onclick="team($('tm').value)">Follow this team</button><button onclick="team('NYI')">Back to the Islanders</button><div class=o id=tmo></div></div><p class=hint>To try only the lights, go to <a href="#lights/effects">Lights</a>. To try only a sound, go to <a href="#sound">Sound</a>.</p></section>
@@ -1275,6 +1340,11 @@ input[type=text],input[type=password]{font-size:18px;padding:10px 12px;border-ra
 <section id=s-sched><h2>Schedule</h2><p class=sub>Pick a day, a time and what to show. The jumbotron does it by itself, every week.</p><div id=scl></div><button class=p onclick="scAdd()">Add a time</button><p class=hint>When you pick more than one thing, they take turns. When the time is up, the screen goes back to what it was doing. An Islanders game always comes first.</p></section>
 <section id=s-shabbos><h2>Shabbos</h2><p class=sub>The Kosel opens by itself at candle lighting and closes when Shabbos ends.</p><div class=card><div class=o id=sh>Checking…</div><div class=row><div class=lab><b>Shabbos ends at</b></div><div class=seg><button id=sh72 onclick="shab('72')">72 minutes</button><button id=shst onclick="shab('stars')">3 stars</button></div></div><div class=row><div class=lab><b>Open the Kosel by itself</b></div><div class=seg><button id=shon onclick="shab('on')">On</button><button id=shoff onclick="shab('off')">Off</button></div></div></div><p class=hint>An Islanders game still takes over 1 hour before it starts.</p></section>
 <section id=s-planes><h2>Planes</h2><p class=sub>Follow a flight, and the extras on the plane screen.</p><div class=card><h3>Follow a flight</h3><input type=text id=fl placeholder="B6 123" size=10><button class=p onclick="fol()">Follow</button><button onclick="unf()">Stop following</button><div class=o id=f></div></div><div class=card><h3>Private photo for a plane on the watch list</h3><p>Shown on the card when that plane flies. It stays on this Pi only: never on GitHub, never in updates.</p><input type=text id=preg placeholder="Tail number, like N12345" size=24><input type=file id=pimg accept="image/*"><button class=p onclick="pup()">Save photo</button><div class=o id=pp></div></div><div class=card><h3>Keys</h3><p>You set these once.</p><details><summary>FlightAware key</summary><p>For a plane's last flights. Lookups stop at 900 a month, so they stay inside FlightAware's free amount.</p><input type=text class=key id=fak placeholder="Paste the key" size=30><button onclick="fkey()">Save key</button><button onclick="fkey(true)">Remove key</button><div class=o id=fk></div></details><details><summary>Esri map key</summary><p>Makes the plane map sharp everywhere, including the ocean.</p><input type=text class=key id=esk placeholder="Paste the key" size=30><button onclick="ekey()">Save key</button><button onclick="ekey(true)">Remove key</button><div class=o id=ek></div></details></div></section>
+<section id=s-weather><h2>Weather</h2><p class=sub>The weather at your house, and anywhere else you add.</p><div class=card><h3>Weather screen</h3><p>Tap it once on the jumbotron for its buttons.</p><button class=p onclick="cmd('weather')">Show the weather now</button><button onclick="cmd('planes')">Back to planes</button></div>
+<div class=card><h3>When there's no game</h3><p>What the jumbotron shows by itself.</p><div class=seg id=wi></div></div>
+<div class=card><h3>Places</h3><p>Home is always first. It uses the home spot you saved on the plane screen, and that stays on the Pi.</p><div id=wpl></div><div style="margin-top:14px"><input type=text id=wq style="text-transform:none" placeholder="City, like Jerusalem" size=22 onkeydown="if(event.key==='Enter')wfind()"><button onclick="wfind()">Search</button></div><div id=wr class=chips></div><div class=row><div class=lab><b>Go through all the places</b><span>After the home screens, the next place gets its turn</span></div><div class=seg id=wc></div></div></div>
+<div class=card><h3>Screens in the rotation</h3><div class=chips id=ws></div></div>
+<div class=card><h3>Try a sky</h3><p>Shows it on the jumbotron for 20 seconds with pretend numbers, so you can see every kind of weather.</p><div class=chips><button onclick="cmd('wx_s2')">Early morning</button><button onclick="cmd('wx_s5')">Midday</button><button onclick="cmd('wx_s9')">Late afternoon</button><button onclick="cmd('wx_p5')">Partly cloudy</button><button onclick="cmd('wx_cloudy')">Cloudy</button><button onclick="cmd('wx_w5')">Windy</button><button onclick="cmd('wx_drizzle')">Light rain</button><button onclick="cmd('wx_rain')">Rain</button><button onclick="cmd('wx_storm')">Storm</button><button onclick="cmd('wx_snowday')">Snow day</button><button onclick="cmd('wx_snow')">Snow evening</button><button onclick="cmd('wx_fog')">Fog</button><button onclick="cmd('wx_h5')">Haze</button><button onclick="cmd('wx_s10')">Sunset</button><button onclick="cmd('wx_s11')">Dusk</button><button onclick="cmd('wx_night')">Clear night</button><button onclick="cmd('wx_pnight')">Cloudy night</button><button onclick="cmd('wx_nrain')">Rainy night</button></div></div></section>
 <section id=s-diag><h2>Diagnostics</h2><p class=sub>Something not working? Run the check that fits. If you ask Claude for help, copy what it says.</p><div class=card><h3>Scores, sounds or anything missing</h3><p>Tests the Pi's connection to the NHL, the plane data and GitHub, and lists the problems it wrote down.</p><button class=p onclick="get('/admin/net','nc')">Run the internet check</button><div class=o id=nc></div></div><div class=card><h3>Goal video or 3D replay</h3><button class=p onclick="chk()">Run the check</button><button onclick="cmd('check')">Play it on the jumbotron</button><div class=o id=k></div></div><div class=card><h3>Touch, or a choppy video</h3><p>How the screen reports your fingers, and how smoothly the last goal video played.</p><button class=p onclick="get('/admin/touch','tc')">Check the screen</button><div class=o id=tc></div></div><div class=card><h3>Lights are dark or wrong</h3><button class=p onclick="post('/lights/check','lb')">Light check</button><button onclick="post('/lights/blink','lb')">Blink the IO18 light</button><div class=o id=lb></div></div><div class=card><h3>Smooth video test</h3><p>It plays three weather films, changes the picture size to fit your screen, and plays them again. It takes about a minute and a half. Stand by the jumbotron: halfway through it asks you to tap a button.</p><button class=p onclick="wx()">Start the test</button><button onclick="get('/admin/weather','wx')">Show the last result</button><button onclick="post('/screen/undo','wx')">Go back to the old picture size</button><div class=o id=wx></div></div><div class=card><h3>Still stuck?</h3><p>The screen goes dark for about a minute.</p><button onclick="rst('p2')">Restart the Pi</button><div class=o id=p2></div></div></section>
 <section id=s-update><h2>Updates</h2><p class=sub>The version on the Pi, and the Pi itself.</p><div class=card><h3>Version <span id=ver>__V__</span></h3><p>It checks by itself every 5 minutes, but never during a game. One click here checks now.</p><button class=p onclick="getnew()">Get the newest version</button><div class=o id=gn></div></div><div class=card><h3>Install a zip file</h3><p>For a file Claude gave you. Pick it, then click Install.</p><input type=file id=zip accept=".zip"><button onclick="upd()">Install</button><div class=o id=u></div></div><div class=card><h3>Restart the Pi</h3><p>The screen goes dark for about a minute.</p><button onclick="rst('p')">Restart</button><div class=o id=p></div></div><div class=card><h3>Remote access</h3><p>See and control the Pi's screen from any computer, with Raspberry Pi Connect.</p><button onclick="post('/admin/connect','ra')">Set it up</button><button onclick="get('/admin/status','ra')">Check status</button><div class=o id=ra></div></div><div class=card><h3>This page</h3><p>Bookmark: <b>__ADDR__</b></p><a class=btn href="/auth/logout">Sign out of this device</a></div></section></main>
 <script>
@@ -1317,7 +1387,7 @@ async function lock(k,b){try{const r=await fetch('/lock'+(k?'/'+k:''),k?{method:
 function shShow(j){const t=x=>new Date(x*1000).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}),d=new Date(j.s*1000).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'long',month:'long',day:'numeric'});
  $('sh').textContent=d+'\\nCandle lighting: '+t(j.s)+'\\nShabbos ends: '+t(j.stars)+' (3 stars) or '+t(j.r72)+' (72 minutes)\\nUsing now: '+t(j.e)+(j.on?'':'\\nThe Kosel will NOT open by itself.');
  for(const [i,on] of [['sh72',j.end==='72'],['shst',j.end!=='72'],['shon',j.on],['shoff',!j.on]]){$(i).classList.toggle('on',on);$(i).setAttribute('aria-pressed',on);}}
-let SCHL=[];const SCN=[['scores',"Last night's NHL scores"],['next','Next Islanders game'],['standings','Standings'],['planes','Planes'],['kosel','The Kosel'],['weather','Weather',1],['wear','What to wear',1]],SCD=['Sun','Mon','Tue','Wed','Thu','Fri','Shabbos','Yom Tov'];
+let SCHL=[];const SCN=[['scores',"Last night's NHL scores"],['next','Next Islanders game'],['standings','Standings'],['planes','Planes'],['kosel','The Kosel'],['weather','Weather'],['wear','What to wear']],SCD=['Sun','Mon','Tue','Wed','Thu','Fri','Shabbos','Yom Tov'];
 function scDraw(){$('scl').innerHTML=SCHL.length?SCHL.map((s,i)=>`<div class=card><div class=row style="border:0;padding-top:0"><div class=lab><b>${s.days.length?s.days.map(d=>SCD[d]).join(', '):'No day picked'}</b></div><div class=seg><button class="${s.on?'on':''}" onclick="scSet(${i},'on',true)">On</button><button class="${s.on?'':'on'}" onclick="scSet(${i},'on',false)">Off</button></div></div><div class=cap>Days</div><div class=chips>${SCD.map((d,j)=>`<button class="${s.days.includes(j)?'on':''}" onclick="scTog(${i},'days',${j})">${d}</button>`).join('')}</div><div class=cap>From and until</div><input type=time value="${s.from}" aria-label="From" onchange="scSet(${i},'from',this.value)"><input type=time value="${s.to}" aria-label="Until" onchange="scSet(${i},'to',this.value)"><div class=cap>Show</div><div class=chips>${SCN.map(([q,n,soon])=>`<button class="${s.show.includes(q)?'on':''}" onclick="scTog(${i},'show','${q}')">${n}${soon?' (when ready)':''}</button>`).join('')}</div><div class=o style="color:#ffc0a0">${scBad(s)}</div><button class=stop onclick="scDel(${i})">Delete this time</button></div>`).join(''):'<div class=card>Nothing is scheduled.</div>';}
 const scBad=s=>!s.days.length?'Pick at least one day.':!s.from||!s.to?'Pick both times.':s.to<=s.from?'The second time has to be later than the first.':!s.show.length?'Pick at least one thing to show.':'';
 async function scSave(){scDraw();if(SCHL.some(scBad))return;try{const r=await fetch('/schedule/set',{method:'POST',body:JSON.stringify({slots:SCHL})});if(!r.ok)throw 0;SCHL=(await r.json()).slots;scDraw();bar('✔ Saved.');}catch(e){bar('✖ No answer from the jumbotron. Not saved.',RED);}}
@@ -1326,6 +1396,15 @@ function scTog(i,k,v){const a=SCHL[i][k],j=a.indexOf(v);if(j<0)a.push(v);else a.
 function scAdd(){SCHL.push({id:'s'+Date.now(),on:true,days:[],from:'07:30',to:'08:30',show:[]});scDraw();}
 function scDel(i){if(confirm('Delete this time?')){SCHL.splice(i,1);scSave();}}
 (async()=>{try{SCHL=(await (await fetch('/schedule',{cache:'no-store'})).json()).slots;scDraw();}catch(e){$('scl').textContent='No answer from the jumbotron.';}})();
+let WS=null;const WSH=[['now','Temperature'],['wear','What to wear'],['hours','Next 8 hours'],['week','7 days'],['more','Sun and wind']],esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function wDraw(){if(!WS)return;$('wi').innerHTML=[['planes','Planes'],['weather','Weather'],['both','Take turns, 10 minutes each']].map(([k,n])=>`<button class="${WS.idle===k?'on':''}" onclick="wSet('idle','${k}')">${n}</button>`).join('');$('wc').innerHTML=[[true,'On'],[false,'Off']].map(([k,n])=>`<button class="${WS.cycle===k?'on':''}" onclick="wSet('cycle',${k})">${n}</button>`).join('');
+ $('ws').innerHTML=WSH.map(([k,n])=>`<button class="${WS.shows.includes(k)?'on':''}" onclick="wShow('${k}')">${n}</button>`).join('');$('wpl').innerHTML='<div class=row><div class=lab><b>Home</b></div></div>'+WS.places.map((p,i)=>`<div class=row><div class=lab><input type=text value="${esc(p.name)}" maxlength=30 size=18 style="text-transform:none" aria-label="Name" onchange="WS.places[${i}].name=this.value;wSave()"></div><button class=stop onclick="WS.places.splice(${i},1);wSave()">Remove</button></div>`).join('');}
+async function wSave(){try{const r=await fetch('/weather/set',{method:'POST',body:JSON.stringify(WS)});if(!r.ok)throw 0;WS=await r.json();bar('✔ Saved.');}catch(e){bar('✖ No answer from the jumbotron. Not saved.',RED);}wDraw();}
+function wSet(k,v){WS[k]=v;wSave();}
+function wShow(k){const a=WS.shows,j=a.indexOf(k);if(j>=0){if(a.length<2){bar('At least one screen has to stay on.',RED);return;}a.splice(j,1);}else a.push(k);wSave();}
+let WF=[];async function wfind(){const q=$('wq').value.trim();if(q.length<2)return;$('wr').textContent='Searching…';try{const j=await (await fetch('/weather/find?q='+encodeURIComponent(q))).json();WF=j.list||[];$('wr').innerHTML=WF.length?WF.map((p,i)=>`<button onclick="wadd(${i})">${esc(p.name)}${p.where?', '+esc(p.where):''}</button>`).join(''):(j.why?esc(j.why):'Nothing found with that name.');}catch(e){$('wr').textContent='No answer from the jumbotron.';}}
+function wadd(i){if(WS.places.length>=12){bar('12 places is the most it keeps.',RED);return;}const p=WF[i];WS.places.push({name:p.name,lat:p.lat,lon:p.lon});$('wr').innerHTML='';$('wq').value='';wSave();}
+(async()=>{try{WS=await (await fetch('/weather/set',{cache:'no-store'})).json();wDraw();}catch(e){}})();
 async function shab(k){try{const r=await fetch('/shabbos'+(k?'/'+k:''),k?{method:'POST'}:{cache:'no-store'});if(!r.ok)throw 0;shShow(await r.json());}catch(e){$('sh').textContent='No answer from the jumbotron.';}}shab();
 async function cmd(c){bar('Sending…','#1d5cab');try{const r=await fetch('/cmd/'+c,{method:'POST'});r.ok?bar('✔ Sent. The jumbotron does it within 3 seconds.'):bar('✖ The jumbotron did not accept it.',RED);}catch(e){bar('✖ No answer from the jumbotron. Nothing was sent.',RED);}}
 // the page reloads itself as soon as the jumbotron has restarted into a new version, so the new buttons always show
@@ -1400,6 +1479,16 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self.send_bytes(json.dumps(out), 'application/json')
             if p.path == '/extras': return self.send_bytes(json.dumps(extras_get()), 'application/json')
             if p.path == '/shabbos': return self.send_bytes(json.dumps(shabbos()), 'application/json')
+            if p.path == '/weather/set': return self.send_bytes(json.dumps(wxset_get()), 'application/json')
+            if p.path == '/weather/now':
+                q = urllib.parse.parse_qs(p.query)
+                try: la, lo = float(q['lat'][0]), float(q['lon'][0]); assert -90 <= la <= 90 and -180 <= lo <= 180
+                except Exception: return self.send_bytes('no', 'text/plain', 400)
+                return self.send_bytes(json.dumps(wx_now(la, lo)), 'application/json')
+            if p.path == '/weather/find':
+                try: j = {'list': wx_find((urllib.parse.parse_qs(p.query).get('q') or [''])[0])}
+                except Exception: j = {'why': 'The place search did not answer. Try again in a minute.'}
+                return self.send_bytes(json.dumps(j), 'application/json')
             if p.path == '/schedule': return self.send_bytes(json.dumps(sched_get()), 'application/json')
             if p.path == '/admin/lights':
                 return self.send_bytes(json.dumps(lights_state()), 'application/json')
@@ -1702,6 +1791,10 @@ class H(http.server.SimpleHTTPRequestHandler):
             try: f = json.loads(self.rfile.read(min(int(self.headers.get('Content-Length') or 0), 2000)) or b'{}')
             except Exception: f = {}
             return self.send_bytes(json.dumps(lock_do(path[6:], f if isinstance(f, dict) else {})), 'application/json')
+        if path == '/weather/set':
+            try: n = int(self.headers.get('Content-Length') or 0); d = wxset_clean(json.loads(self.rfile.read(min(n, 20000)) or b'{}')); wxset_save(d)
+            except Exception as e: return self.send_bytes(str(e), 'text/plain', 400)
+            return self.send_bytes(json.dumps(d), 'application/json')
         if path == '/schedule/set':
             try: n = int(self.headers.get('Content-Length') or 0); d = sched_clean(json.loads(self.rfile.read(min(n, 40000)) or b'{}')); sched_save(d)
             except Exception as e: return self.send_bytes(str(e), 'text/plain', 400)
@@ -1714,7 +1807,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_bytes(json.dumps(shabbos()), 'application/json')
         if path.startswith('/cmd/'):
             c = path[5:]
-            if c not in ('check', 'test', 'stop', 'win', 'credits', 'kosel', 'planes', 'wxtest', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_hype', 'snd_penalty', 'snd_penalty_opp', 'snd_fight', 'reload') and not re.fullmatch(r'team_[A-Z]{3}', c): return self.send_bytes('no', 'text/plain', 404)
+            if c not in ('check', 'test', 'stop', 'win', 'credits', 'kosel', 'planes', 'weather', 'wxtest', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_hype', 'snd_penalty', 'snd_penalty_opp', 'snd_fight', 'reload') and not re.fullmatch(r'team_[A-Z]{3}|wx_[a-z0-9]{2,8}', c): return self.send_bytes('no', 'text/plain', 404)
             CMD['id'] += 1; CMD['cmd'] = c
             return self.send_bytes('ok', 'text/plain')
         if path != '/update': return self.send_bytes('no', 'text/plain', 404)

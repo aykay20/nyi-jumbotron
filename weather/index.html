@@ -1,0 +1,7 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><title>Weather</title><style>
+@font-face{font-family:Fig;src:url(fig.woff2);font-weight:300 900}
+html,body{margin:0;height:100%;background:#0b1d3a;overflow:hidden;font-family:Fig,Arial;color:#fff;-webkit-user-select:none;user-select:none}
+video,#c,#v{position:fixed;left:0;top:0;width:100vw;height:100vh}video{object-fit:cover;opacity:0;transition:opacity .9s linear}#c{pointer-events:none}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:2.4vh 2vw 2.8vh;background:rgba(5,16,38,.93);transform:translateY(105%);transition:transform .25s;display:flex;flex-direction:column;gap:1.5vh}#bar.on{transform:none}
+#bar div{display:flex;gap:1vw;flex-wrap:wrap}#bar button{font:600 2.5vw Fig,Arial;color:#fff;background:#1b3c70;border:0;border-radius:1.2vw;padding:2vh 1.9vw}#bar button.on{background:#f47a2a;color:#1a0c02}#bar button.go{background:#2e6b4a}
+</style></head><body><video id=a muted playsinline></video><video id=b muted playsinline></video><canvas id=c width=1024 height=600></canvas><div id=bar></div><script src=app.js></script></body></html>
