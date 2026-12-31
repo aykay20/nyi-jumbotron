@@ -1106,10 +1106,11 @@ function render(soft){
   view.classList.remove('passthru');view.classList.toggle('soft',!!soft);
   if(!soft)cardAt=performance.now();
   const m=S.mode;
+  if(picking||!(FOL&&FOL.on))fmap.style.display='none';
   if(picking){renderPick();wire();return}
   if(m!=='map'){$('map').classList.remove('on');rc.style.display='none'}
   if(m!=='side'||(FOL&&FOL.on))sv.style.display='none';
-  if(FOL&&FOL.on){$('map').classList.remove('on');rc.style.display='none';renderFollow()}
+  if(FOL&&FOL.on){$('map').classList.remove('on');rc.style.display='none';if(FOLV==='map'&&window.L&&FOL.state!=='landed')renderFolMap();else{fmap.style.display='none';renderFollow()}}
   else ({table:renderTable,map:renderMap,side:renderSide,spotter:renderSpotter,stats:renderStats,board:renderBoard,runway:renderRunway,team:renderTeam}[m]||renderTable)();
   if(showSet)view.insertAdjacentHTML('beforeend',setHTML());
   if(fails>=3)view.insertAdjacentHTML('beforeend',`<div class="warnbar">CAN'T REACH THE PLANE DATA RIGHT NOW · TRYING AGAIN</div>`);
@@ -1120,7 +1121,9 @@ function wire(){
   // Dec 20: tap a bar to jump to that plane; tapping the one that is showing starts its time over (the cards keep sliding after)
   view.querySelectorAll('.pdots .pd[data-dot]').forEach(el=>el.onclick=e=>{e.stopPropagation();const i=+el.dataset.dot;if(i>=0&&i<cyc().length){idx=i;render();}});
   view.querySelectorAll('[data-act]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.act;
-    if(a==='set'){showSet=true}else if(a==='done'){showSet=false}
+    if(a==='folcard'||a==='folmap'){FOLV=a==='folmap'?'map':'card';render();return}
+    else if(a==='foltrip'){fmUser=0;fmClose=!fmClose;fmFit();render(true);return}
+    else if(a==='set'){showSet=true}else if(a==='done'){showSet=false}
     else if(a==='map'){alertBack=null;S.mode='map';sel=null;saveCfg();render();fitHome();poll();return}
     else if(a==='side'){alertBack=null;S.mode='side';sel=null;saveCfg();render();poll();return}
     else if(a==='table'){alertBack=null;S.mode='table';sel=null;saveCfg()}
@@ -1191,11 +1194,11 @@ addEventListener('resize',fit);fit();
 let FOL=null,folTyped='',folMsg='',MYIP='';
 fetch('/info').then(r=>r.json()).then(j=>{MYIP=j.ip||''}).catch(()=>{});
 async function folPoll(){try{const j=await (await fetch('/track/state')).json();const was=FOL&&FOL.on,chg=JSON.stringify(j.last)+j.state+JSON.stringify(j.route)+(j.events||[]).length;
-  const before=FOL?JSON.stringify(FOL.last)+FOL.state+JSON.stringify(FOL.route)+(FOL.events||[]).length:'';const ps=FOL&&FOL.state;FOL=j;
+  const before=FOL?JSON.stringify(FOL.last)+FOL.state+JSON.stringify(FOL.route)+(FOL.events||[]).length:'';const ps=FOL&&FOL.state,pq=FOL&&FOL.set;FOL=j;folAt=nowMs();if(j.on&&j.set!==pq){FOLV='map';fmClose=false;fmUser=0;fmKey=''}
   if(ps&&ps!=='landed'&&j.state==='landed'&&(KIOSK||!TESTING))fetch('/led?fx=runway').catch(()=>{});
   if(picking||alertOn)return;if(!!was!==!!j.on||(j.on&&chg!==before&&!showSet))render(true);}catch(e){}}
 async function folSet(q){try{const r=await fetch('/track/set',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'q='+encodeURIComponent(q)});
-  const j=await r.json();if(!r.ok){folMsg=j.error||'That did not work.';render();return}FOL=j;folTyped='';folMsg='';showSet=false;render()}catch(e){folMsg='Could not reach the jumbotron helper.';render()}}
+  const j=await r.json();if(!r.ok){folMsg=j.error||'That did not work.';render();return}FOL=j;FOLV='map';fmClose=false;fmUser=0;fmKey='';folTyped='';folMsg='';showSet=false;render()}catch(e){folMsg='Could not reach the jumbotron helper.';render()}}
 async function folClear(){try{await fetch('/track/clear',{method:'POST',headers:{'Accept':'application/json'}})}catch(e){}FOL={on:false};showSet=false;render();poll()}
 setInterval(folPoll,10000);
 function renderFollow(){
@@ -1233,8 +1236,41 @@ function renderFollow(){
   <div style="background:rgba(255,255,255,.07);border-top:4px solid #fff;padding:8px 12px;font-family:'Barlow';font-size:13px;line-height:1.45"><div style="font-family:'Barlow Condensed';font-size:15px;letter-spacing:1.5px;color:#b9c6e4;font-weight:700">UPDATES</div>
    ${ev.length?ev.map(e=>`<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b style="color:#f47a2a">${hhmm(e.t*1000)}</b> ${esc(e.txt)}</div>`).join(''):'<div style="color:#8d98ab">None yet</div>'}</div>
  </div>
- <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+btns('');
+ <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+btns(st==='landed'?'':'<button class="sbtn" data-act="folmap">Map</button>');
 }
+
+/* ---------- the followed flight on a map: solid = already flown, dotted = still to go ---------- */
+let FOLV='map',FM=null,fmLay=null,fmPl=null,fmClose=false,fmUser=0,fmKey='',folAt=0,fmAuto=false;
+const fmap=document.createElement('div');fmap.id='fmap';fmap.style.cssText='position:absolute;inset:0;background:#06101f;display:none;z-index:1';$('map').after(fmap);
+function fmInit(){if(FM)return;FM=L.map(fmap,{zoomControl:false,attributionControl:true,minZoom:2,maxZoom:15,zoomSnap:0,doubleClickZoom:true,preferCanvas:true}).setView([home().lat,home().lon],7);FM.attributionControl.setPrefix(false).setPosition('topright');
+  if(ESRI_ON)L.tileLayer('/air/esri?z={z}&x={x}&y={y}',{maxNativeZoom:19,maxZoom:19,attribution:ATTR_ESRI,keepBuffer:2,updateWhenIdle:true}).addTo(FM);
+  else L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR.split(' · Close')[0],keepBuffer:2,updateWhenIdle:true}).addTo(FM);
+  fmLay=L.layerGroup().addTo(FM);FM.getContainer().addEventListener('pointerdown',()=>{fmUser=nowMs()},true);}
+// the shortest way between two places, as points on the map
+function fmArc(a,b){const R=Math.PI/180,v=p=>[Math.cos(p[0]*R)*Math.cos(p[1]*R),Math.cos(p[0]*R)*Math.sin(p[1]*R),Math.sin(p[0]*R)],A=v(a),B=v(b),w=Math.acos(Math.max(-1,Math.min(1,A[0]*B[0]+A[1]*B[1]+A[2]*B[2])));if(w<.002)return [a,b];
+  const n=Math.max(8,Math.ceil(w*60)),o=[];for(let i=0;i<=n;i++){const f=i/n,x=Math.sin((1-f)*w)/Math.sin(w),y=Math.sin(f*w)/Math.sin(w),q=A.map((c,k)=>c*x+B[k]*y);o.push([Math.atan2(q[2],Math.hypot(q[0],q[1]))/R,Math.atan2(q[1],q[0])/R])}return o}
+// crossing the date line: keep going instead of jumping to the other side of the map
+const fmNear=(p,c)=>{let l=p[1];while(l-c>180)l-=360;while(l-c<-180)l+=360;return [p[0],l]},fmRun=(P,c)=>P.map(p=>{const q=fmNear(p,c);c=q[1];return q});
+// where it is right now: the last position, moved ahead by its speed (up to a minute and a half)
+function fmPos(){const t=FOL,l=t&&t.last;if(!l)return null;const age=t.now-l.t+(nowMs()-folAt)/1000;if(l.ground||t.state!=='air'||age<0)return [l.lat,l.lon];const q=travel({lat:l.lat,lon:l.lon},l.trk,l.gs*1.15078*Math.min(age,90)/3600);return [q.lat,q.lon]}
+function fmData(){const t=FOL,r=t.route||{},ok=a=>a&&a.lat!=null&&a.lon!=null?[+a.lat,+a.lon]:null;let F=ok(r.from),T=ok(r.to),P=fmPos();const c=F?F[1]:P?P[1]:home().lon;if(F)F=fmNear(F,c);if(P)P=fmNear(P,c);if(T)T=fmNear(T,P?P[1]:c);return {F,T,P,c}}
+function fmFit(){if(!FM)return;const {F,T,P}=fmData();fmAuto=true;if(fmClose&&P)FM.setView(P,Math.max(8,Math.min(10,FM.getZoom()<8?8:FM.getZoom())),{animate:false});
+  else{const B=[F,T,P].filter(Boolean);if(F&&T)B.push(...fmRun(fmArc(F,T),F[1]));if(B.length>1)FM.fitBounds(L.latLngBounds(B),{paddingTopLeft:[70,120],paddingBottomRight:[70,150],maxZoom:10,animate:false});else if(P)FM.setView(P,8,{animate:false});else FM.setView([home().lat,home().lon],7,{animate:false})}fmAuto=false}
+function fmDraw(){const t=FOL,{F,T,P}=fmData(),far=t.state==='lost';fmLay.clearLayers();const line=(A,o)=>{if(A.length<2)return;L.polyline(A,{color:'#04102a',weight:(o.weight||5)+4,opacity:.55,interactive:false}).addTo(fmLay);L.polyline(A,{interactive:false,...o}).addTo(fmLay)},dots=A=>{if(A.length>1)L.polyline(A,{color:'#fff',weight:4,opacity:.95,dashArray:'1 11',lineCap:'round',interactive:false}).addTo(fmLay)};
+  if(P){const pts=t.path||[];let cur=F?F[1]:P[1],run=[];
+    if(F){if(!pts.length)run=fmRun(fmArc(F,P),cur);else{const p0=[pts[0][0],pts[0][1]];run=miles({lat:F[0],lon:F[1]},{lat:p0[0],lon:p0[1]})>3?fmRun(fmArc(F,p0),cur):[F]}cur=run[run.length-1][1]}
+    for(const p of pts){const q=fmNear([p[0],p[1]],cur);cur=q[1];run.push(q)}if(!t.last.ground||pts.length)run.push(fmNear(P,cur));line(run,{color:'#f47a2a',weight:5,opacity:1});if(T)dots(fmRun(fmArc(P,T),P[1]))}
+  else if(F&&T)dots(fmRun(fmArc(F,T),F[1]));
+  const r=t.route||{};for(const [p,a] of [[F,r.from],[T,r.to]])if(p)L.marker(p,{interactive:false,keyboard:false,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-8px;top:-8px;width:16px;height:16px;box-sizing:border-box;border:4px solid #fff;background:#0b2350;border-radius:50%"></div><div style="position:absolute;top:13px;left:0;transform:translateX(-50%);background:#071634;color:#fff;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">${esc(a.city||a.code)}</div>`})}).addTo(fmLay);
+  fmPl=P?L.marker(P,{interactive:false,keyboard:false,zIndexOffset:900,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-29px;top:-29px;filter:drop-shadow(0 2px 3px #000);opacity:${far?.6:1}">${arrowSvg(t.last.trk||0,'#fff',58)}</div>`})}).addTo(fmLay):null}
+function renderFolMap(){const t=FOL,r=t.route||{},l=t.last,st=t.state;fmap.style.display='block';fmInit();FM.invalidateSize(false);const key=[t.set,!!l,r.from&&r.from.code,r.to&&r.to.code].join();if(key!==fmKey){fmKey=key;fmFit()}fmDraw();
+  const pfx=(t.cs||'').slice(0,3),cat=airlineByIcao(pfx),nm=r.airline||(cat&&cat.name)||t.cs||t.q,num=r.num?r.num.slice(0,2)+' '+r.num.slice(2):'';
+  const big={searching:'Looking for the plane',gate:'On the ground'+(r.from?' in '+(r.from.city||r.from.code):''),air:t.where||'In the air',lost:'Last seen '+(t.seen?hhmm(t.seen*1000):'')}[st]||'',small={searching:'It shows up when its tracker turns on, at the gate or at takeoff.',lost:'No tracker can hear it right now. Normal over the ocean.'}[st]||'';
+  const left=t.eta?Math.max(0,t.eta-t.now):null,lt=left==null?'—':left>=3600?Math.floor(left/3600)+' H '+String(Math.floor(left%3600/60)).padStart(2,'0')+' M':Math.round(left/60)+' MIN',cell=(k,v)=>`<div style="min-width:0"><div style="font:700 15px 'Barlow Condensed';letter-spacing:1.5px;color:#b9c6e4">${k}</div><div style="font:800 30px 'Barlow Condensed';line-height:1.1;white-space:nowrap">${esc(v)}</div></div>`;
+  view.innerHTML=`<div class="mapui"><div style="position:absolute;left:16px;top:14px;background:rgba(7,22,52,.93);border-left:8px solid #f47a2a;padding:8px 18px 10px;color:#fff;max-width:620px;pointer-events:none"><div style="font:800 32px 'Barlow Condensed';line-height:1.1;text-transform:uppercase;white-space:nowrap">${esc(nm)}${num?` <span style="color:#f47a2a">${esc(num)}</span>`:''}</div><div style="font:700 21px 'Barlow Condensed';margin-top:2px">${esc(big)}</div>${small?`<div style="font-size:15px;color:#b9c6e4;margin-top:2px">${small}</div>`:''}</div>
+   <div style="position:absolute;left:0;right:0;bottom:0;height:88px;background:rgba(7,22,52,.93);border-top:4px solid #f47a2a;color:#fff;display:flex;align-items:center;gap:34px;padding:0 16px 0 24px;box-sizing:border-box">${cell('HEIGHT',l?(l.ground?'GROUND':U.alt(l.alt)):'—')}${cell('SPEED',l&&!l.ground?U.spd(l.gs):'—')}${cell('LANDS',t.eta?hhmm(t.eta*1000):'—')}${cell('TIME LEFT',st==='air'?lt:'—')}</div>${btns(`${l?`<button class="sbtn" data-act="foltrip">${fmClose?'Whole trip':'Close up'}</button>`:''}<button class="sbtn" data-act="folcard">▣ Card</button>`)}</div>`;
+  view.classList.add('passthru')}
+setInterval(()=>{if(!(FOL&&FOL.on)||FOLV!=='map'||!FM||fmap.style.display==='none'||alertOn||document.hidden)return;const {P}=fmData();if(P&&fmPl){fmPl.setLatLng(P);if(nowMs()-fmUser>30000){if(fmClose)FM.setView(P,FM.getZoom(),{animate:false});else if(fmUser){fmUser=0;fmFit()}}}},1000);
 
 /* ---------- start ---------- */
 async function start(){

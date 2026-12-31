@@ -943,6 +943,9 @@ def track_poll_once():
             last = {'lat': ac['lat'], 'lon': ac['lon'], 'alt': alt, 'gs': ac.get('gs') or 0, 'trk': ac.get('track') or 0, 'vr': ac.get('baro_rate') or ac.get('geom_rate') or 0,
                     'ground': ground, 'type': ac.get('t') or '', 'reg': ac.get('r') or '', 't': now - (ac.get('seen_pos') or 0)}
             prev = TRACK.get('last'); TRACK['last'] = last; TRACK['seen'] = now
+            pt = TRACK.setdefault('path', [])   # where it has been, for the line on the map
+            if not ground and (not pt or _mi(pt[-1][0], pt[-1][1], last['lat'], last['lon']) > 2): pt.append([round(last['lat'], 3), round(last['lon'], 3)])
+            if len(pt) > 600: del pt[1:-1:2]
             if first: _event('Found the plane' + (' at the gate' if ground else ''))
             if prev and prev.get('ground') and not ground and last['alt'] > 300: _event('Took off')
             if prev and TRACK.get('state') == 'lost': _event('Back in range')
