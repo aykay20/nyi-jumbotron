@@ -970,8 +970,9 @@ def _ny_time(day, hm):
     if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', hm or ''): raise ValueError('Pick the takeoff time.')
     try: y, m, d = map(int, day.split('-')); return datetime.datetime(y, m, d, int(hm[:2]), int(hm[3:]), tzinfo=ZoneInfo('America/New_York')).timestamp()
     except ValueError: raise ValueError('That day does not exist.') from None
-def track_set(q, name='', day='', hm='', change=''):
-    codes = flight_codes(q); now = time.time()
+def track_set(q, name='', day='', hm='', change='', hexid=''):
+    hexid = hexid.lower() if re.fullmatch('[0-9a-fA-F]{6}', hexid or '') else ''   # tapped on the map: exactly this plane
+    codes = flight_codes(q) or ([re.sub('[^A-Z0-9]', '', q.upper())[:8]] if hexid else []); now = time.time()
     if not codes: raise ValueError("That doesn't look like a flight number. Type it like B6 123 or JBU123.")
     name = ' '.join(str(name or '').split())[:20]; when = None
     if day or hm:
@@ -985,6 +986,7 @@ def track_set(q, name='', day='', hm='', change=''):
         if len(TRACKS) >= 8: raise ValueError('That is 8 flights already. Delete one first.')
         T = {'id': os.urandom(4).hex(), 'q': q.strip().upper(), 'name': name, 'codes': codes, 'set': now, 'jump': now, 'state': 'searching', 'events': [], 'cs': None, 'hex': None, 'last': None, 'route': None, 'seen': 0}
         if when: T.update({'when': when, 'jump': 0, 'state': 'sched'})
+        elif hexid: T.update({'hex': hexid, 'cs': codes[0]})
         TRACKS.append(T); track_save(); return T['id']
 def track_name(i, name):
     with TRACK_LOCK:
@@ -1037,6 +1039,91 @@ def track_history(T):
         T['path'] = merge_path(T.get('path', []), sorted(old + sky, key=lambda p: p[0])); r = (T.get('route') or {}).get('from')
         if sky and T['path'] and r and r.get('lat') is not None and _mi(T['path'][0][0], T['path'][0][1], r['lat'], r['lon']) < 12: T['hist_at'] = now + 1800   # complete
         track_save()
+# ---- "Cool planes": our own leaderboard. Emergencies, military and rare planes anywhere in the world
+COOL = {'U2': (92, 'U-2 spy plane', 'Flies at the edge of space'), 'B2': (93, 'B-2 stealth bomber', 'One of about 20 ever made'), 'B21': (95, 'B-21 stealth bomber', 'The newest bomber there is'), 'B52': (89, 'B-52 bomber', 'Flying since the 1950s'), 'B1': (87, 'B-1 bomber', 'Faster than sound'),
+ 'WB57': (90, 'NASA WB-57', 'NASA research plane, flies very high'), 'SR71': (99, 'SR-71 Blackbird', 'The fastest jet ever'), 'Q4': (86, 'Global Hawk drone', 'Big spy drone with no pilot'), 'Q9': (74, 'Reaper drone', 'No pilot on board'), 'R135': (78, 'RC-135 spy plane', 'Listens from far away'), 'E6': (82, 'E-6 Mercury', 'Navy flying command post'), 'E3TF': (77, 'E-3 radar plane', 'The big spinning radar dish'), 'E3CF': (77, 'E-3 radar plane', 'The big spinning radar dish'), 'E8': (78, 'E-8 radar plane', 'Watches the ground from above'), 'E737': (74, 'E-7 radar plane', 'Flying radar station'), 'E2': (68, 'E-2 Hawkeye', 'Radar plane from aircraft carriers'),
+ 'F22': (85, 'F-22 Raptor', 'Stealth fighter'), 'F35': (84, 'F-35 fighter', 'Stealth fighter'), 'VF35': (84, 'F-35 fighter', 'Stealth fighter'), 'F16': (76, 'F-16 fighter', 'Fighter jet'), 'F15': (77, 'F-15 fighter', 'Fighter jet'), 'F18': (76, 'F-18 fighter', 'Fighter jet'), 'F18H': (76, 'F-18 fighter', 'Fighter jet'), 'F18S': (77, 'F-18 Super Hornet', 'Navy fighter jet'), 'A10': (78, 'A-10 Warthog', 'Attack plane'), 'EUFI': (77, 'Eurofighter Typhoon', 'Fighter jet'), 'RFAL': (77, 'Rafale fighter', 'French fighter jet'), 'HAR': (79, 'Harrier jump jet', 'Can land straight down'), 'AV8B': (79, 'Harrier jump jet', 'Can land straight down'), 'T38': (62, 'T-38 Talon', 'Training jet for pilots and astronauts'), 'HAWK': (58, 'Hawk jet', 'Training jet'),
+ 'V22': (66, 'V-22 Osprey', 'Half helicopter, half plane'), 'P8': (58, 'P-8 Poseidon', 'Hunts submarines'), 'P3': (60, 'P-3 Orion', 'Hunts submarines'), 'C5M': (72, 'C-5 Galaxy', 'The biggest plane the US military has'), 'C5': (72, 'C-5 Galaxy', 'The biggest plane the US military has'), 'KC46': (52, 'KC-46 tanker', 'Fills up other planes in the air'), 'K35R': (54, 'KC-135 tanker', 'Fills up other planes in the air'), 'A400': (55, 'A400M Atlas', 'Military cargo plane'), 'C17': (46, 'C-17 Globemaster', 'Big military cargo plane'), 'IL76': (56, 'Ilyushin Il-76', 'Russian-made cargo plane'), 'H47': (48, 'Chinook helicopter', 'Two big rotors'), 'H64': (60, 'Apache helicopter', 'Attack helicopter'), 'C130': (38, 'C-130 Hercules', 'Military cargo plane'), 'C30J': (38, 'C-130 Hercules', 'Military cargo plane'),
+ 'A124': (88, 'Antonov An-124', 'One of the biggest planes in the world'), 'AN22': (92, 'Antonov An-22', 'The biggest propeller plane ever'), 'BLCF': (87, '747 Dreamlifter', 'Carries pieces of new 787s'), 'A337': (87, 'Airbus Beluga XL', 'Looks like a whale, carries wings'), 'A3ST': (89, 'Airbus Beluga', 'Looks like a whale'), 'SGUP': (93, 'NASA Super Guppy', 'The nose swings open'), 'B74S': (83, 'Boeing 747SP', 'The short 747. Only a few still fly'), 'L101': (91, 'Lockheed TriStar', 'The last one flying launches rockets'), 'SHIP': (80, 'Blimp', 'An airship'), 'B17': (90, 'B-17 Flying Fortress', 'Bomber from World War 2'), 'B29': (92, 'B-29 Superfortress', 'Bomber from World War 2'), 'LANC': (92, 'Lancaster bomber', 'Bomber from World War 2'), 'DC3': (64, 'Douglas DC-3', 'Airliner from the 1930s'), 'SPIT': (76, 'Spitfire', 'Fighter from World War 2')}
+RARE_ASK = ('A124', 'BLCF', 'A337', 'A3ST', 'SGUP', 'B74S', 'L101', 'SHIP', 'B17', 'B29', 'LANC', 'AN22', 'DC3', 'SPIT')
+COOLS = {'t': 0, 'busy': False, 'src': {}}; COOL_LOCK = threading.Lock()
+def cool_rank(a, why=''):
+    t = str(a.get('t') or '').upper(); cs = str(a.get('flight') or '').strip().upper(); mil = int(a.get('dbFlags') or 0) & 1; sq = str(a.get('squawk') or '')
+    if a.get('lat') is None or a.get('lon') is None or a.get('alt_baro') == 'ground' or (a.get('seen_pos') or 0) > 90 or not (a.get('gs') or 0) > 20: return None
+    name = COOL.get(t, (0, '', ''))[1]
+    if sq == '7700': return 100, 'EMERGENCY', name, 'Sending the emergency signal'
+    if sq == '7500': return 98, 'HIJACK CODE', name, 'Almost always sent by mistake'
+    if sq == '7600' and why: return 81, 'RADIO PROBLEM', name, 'Its radio is not working'
+    if mil and t in ('B742', 'E4') and str(a.get('hex') or '').lower().startswith('a'): return 96, '', 'US flying command center', 'Air Force One or the "Doomsday plane"'
+    if mil and cs in ('AF1', 'AF2'): return 99, '', 'Air Force One' if cs == 'AF1' else 'Air Force Two', 'The president\'s plane' if cs == 'AF1' else 'The vice president\'s plane'
+    if t in COOL: return COOL[t][0], '', name, COOL[t][2]
+    return None
+def cool_fetch():
+    now = time.time(); S = COOLS['src']
+    def ask(key, url, kind, gap, every):
+        old = S.get(key)
+        if old and now - old[0] < every: return
+        try:
+            c, b = _air_get(url, kind, gap)
+            if c == 200: S[key] = (time.time(), _ac_list(b)); return
+        except Exception: pass
+        S[key] = (now - every + 60, old[1] if old and now - old[0] < 900 else [])   # try again in a minute
+    try:
+        for q in ('7700', '7500', '7600'): ask(q, ADSBFI + 'v2/sqk/' + q, 'fi', 1.3, 100)
+        ask('mil', ADSBFI + 'v2/mil', 'fi', 1.3, 170)
+        n = 0
+        for t in RARE_ASK:   # adsb.lol allows 500 questions a day: each kind about once in 90 minutes, two at a time
+            if n < 2 and now - S.get(t, (0,))[0] > 5400: n += 1; ask(t, ADSBLOL + 'v2/type/' + t, 'lol', 3.0, 5400)
+    finally:
+        COOLS['t'] = time.time(); COOLS['busy'] = False
+def air_cool():
+    now = time.time()
+    with COOL_LOCK:
+        go = not COOLS['busy'] and now - COOLS['t'] > (15 if len(COOLS['src']) < 18 else 60)
+        if go: COOLS['busy'] = True
+    if go: threading.Thread(target=cool_fetch, daemon=True).start()
+    P = {}
+    for key, (at, L) in list(COOLS['src'].items()):
+        for a in L:
+            hx = str(a.get('hex') or '').lower()
+            if hx.startswith('~') or len(hx) != 6: continue
+            r = cool_rank(a, key)
+            if r and key in RARE_ASK and now - at > 600: r = (r[0] - 25,) + r[1:]   # that position is old
+            if r and (hx not in P or r[0] > P[hx][0]): P[hx] = (*r, a, at)
+    out = []; per = {}
+    for hx, (sc, flag, name, why, a, at) in sorted(P.items(), key=lambda x: -x[1][0]):
+        k = name or a.get('t') or '?'
+        if not flag and per.get(k, 0) >= 2: continue
+        per[k] = per.get(k, 0) + 1; b = dict(a); b['seen_pos'] = round((a.get('seen_pos') or 0) + now - at)
+        out.append({'hex': hx, 'score': sc, 'flag': flag, 'name': name, 'why': why, 'where': town_words(a['lat'], a['lon']) or 'Over the ocean, or far from any town', 'ac': {k: b[k] for k in ('hex', 'flight', 't', 'r', 'lat', 'lon', 'alt_baro', 'alt_geom', 'gs', 'track', 'baro_rate', 'squawk', 'dbFlags', 'category', 'emergency', 'seen_pos', 'desc') if k in b}})
+        if len(out) >= 24: break
+    return json.dumps({'list': out, 'loading': not COOLS['t']})
+PATHS = {}; SKY_LOG = []
+def air_path(q):
+    """The whole trip of the plane that was tapped: where it really flew, and its route checked against where it is."""
+    hx = re.sub('[^0-9a-f]', '', q.get('hex', [''])[0].lower())[:6]; cs = re.sub('[^A-Z0-9]', '', q.get('cs', [''])[0].upper())[:8]; now = time.time()
+    lat, lon = float(q['lat'][0]), float(q['lon'][0]); L = {'lat': lat, 'lon': lon, 'ground': q.get('g', ['0'])[0] == '1'}
+    if len(hx) != 6: raise ValueError('hex')
+    c = PATHS.get((hx, cs))
+    if not c or now - c['t'] > 300:
+        for k in [k for k, v in PATHS.items() if now - v['t'] > 3600]: del PATHS[k]
+        sky = []; SKY_LOG[:] = [t for t in SKY_LOG if now - t < 86400]
+        if not L['ground'] and len(SKY_LOG) < 65:   # OpenSky allows about 100 questions a day; the rest is for the flights he follows
+            SKY_LOG.append(now)
+            try:
+                code, b = _air_get(OPENSKY + 'tracks/all?icao24=%s&time=0' % hx, 'sky', 2.0)
+                if code == 200: sky = this_trip([[p[0], p[1], p[2], 1 if p[5] else 0] for p in (json.loads(b).get('path') or []) if p[1] is not None and p[2] is not None and now - p[0] < 20 * 3600])
+            except Exception: pass
+            if sky and _mi(sky[-1][1], sky[-1][2], lat, lon) > 60 + 11 * max(0, now - sky[-1][0]) / 60: sky = []
+        r = pick_route(hx, cs, L) if re.fullmatch(r'[A-Z]{3}\d{1,4}[A-Z]{0,2}', cs) else None
+        c = PATHS[(hx, cs)] = {'t': now, 'sky': sky, 'route': r}
+    with SEEN_LOCK: old = this_trip([list(p) for p in SEEN_AIR.get(hx, [])])
+    path = merge_path([], sorted(old + c['sky'], key=lambda p: p[0])); r = c['route'] or {}; f, d = r.get('from'), r.get('to')
+    if path and f and d and None not in (f.get('lat'), d.get('lat')):   # the list may know only the way back
+        a = lambda x: _mi(path[0][0], path[0][1], x['lat'], x['lon'])
+        if a(d) < 15 < a(f): f, d = d, f
+        elif a(f) > 15 and _mi(lat, lon, d['lat'], d['lon']) - a(d) > 40 and a(f) - _mi(lat, lon, f['lat'], f['lon']) > 40: f, d = d, f   # it is flying away from that city
+    return json.dumps({'path': path, 'from': f, 'to': d, 'checked': bool(c['route'])})
 def _off(last, c):
     """How many degrees the plane's nose points away from a city."""
     r = math.radians; a1, o1, a2, o2 = last['lat'], last['lon'], c['lat'], c['lon']
@@ -2040,6 +2127,8 @@ class H(http.server.SimpleHTTPRequestHandler):
                 try:
                     if p.path == '/air/near': return self.send_bytes(air_near(q), 'application/json')
                     if p.path == '/air/iss_tle': return self.send_bytes(iss_tle(), 'text/plain')
+                    if p.path == '/air/cool': return self.send_bytes(air_cool(), 'application/json')
+                    if p.path == '/air/path': return self.send_bytes(air_path(q), 'application/json')
                     if p.path == '/air/info': return self.send_bytes(air_info(q), 'application/json')
                     if p.path == '/air/photo': body, ct = air_photo(q); return self.send_bytes(body, ct)
                     if p.path == '/air/logo': return self.send_bytes(air_logo(q), 'image/svg+xml')
@@ -2179,7 +2268,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             q = form.get('q', [''])[0] or urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('q', [''])[0]
             try:
                 g = lambda k: form.get(k, [''])[0]
-                if path == '/track/set': track_set(q, g('name'), g('day'), g('time'), g('id'))
+                if path == '/track/set': track_set(q, g('name'), g('day'), g('time'), g('id'), g('hex'))
                 elif g('name') or g('rename'): track_name(g('id'), g('name'))
                 else: track_clear(g('id'))
                 if 'json' in (self.headers.get('Accept') or ''): return self.send_bytes(json.dumps(track_state()), 'application/json')

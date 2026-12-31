@@ -49,14 +49,14 @@ button[aria-pressed=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}
 .pm{background:none;border:0}
 .pbtn{position:absolute;left:-22px;top:-22px;display:flex;align-items:center;gap:2px;color:#fff;white-space:nowrap;background:none;border:0;padding:0;min-height:0;border-radius:0}
 .hidetag .tag{display:none}
-.pbtn svg{width:30px;height:30px;flex:none;margin:7px}
-.pbtn svg path{stroke:rgba(0,0,0,.8);stroke-width:1.3px;paint-order:stroke;stroke-linejoin:round}
+.ikb{width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center}.ikb svg{flex:none;scale:var(--ik,1);transition:transform 1s linear}.tag{margin-left:calc((var(--ik,1) - 1)*18px)}
+.ik path{stroke:#10131a;stroke-width:4.5px;paint-order:stroke;stroke-linejoin:round}
 .tag{display:flex;flex-direction:column;text-align:left;font-family:'Barlow Condensed',sans-serif;line-height:1}
 .tag b{background:#071634;color:#fff;font-size:17px;font-weight:800;padding:3px 8px 2px;border-left:4px solid #f47a2a;text-transform:uppercase}
 .tag span{background:#fff;color:#071634;font-size:14px;font-weight:700;padding:2px 8px}
 .tag span.atc{background:#071634;color:#ffd08a}
 .notags .tag{display:none}
-.small .pbtn svg{width:18px;height:18px;margin:13px}
+
 .pbtn.sel svg{color:#f47a2a!important}
 .pbtn.sel .tag b{background:#f47a2a;color:#071634;border-left-color:#fff}
 .rpb{position:absolute;left:-28px;top:-28px;width:56px;height:56px;border-radius:50%;background:none;border:0;padding:0;min-height:0}
@@ -185,7 +185,7 @@ button[aria-pressed=true]{background:#f47a2a;border-color:#f47a2a;color:#120800}
 .tbadge{background:#f47d30;color:#071634}.wbadge{background:#ffd23d;color:#2a1c00}
 .pbtn.team .tag b{background:#00539b;border-left-color:#f47d30}
 .pbtn.watch .tag b{background:#ffd23d;color:#2a1c00;border-left-color:#e0201b}
-.pbtn.watch svg,.pbtn.team svg{color:#ffd23d!important}
+.pbtn.watch:not(.sel) svg{color:#fff!important}.pbtn.team:not(.sel) svg{color:#6cb8ff!important}
 .wchip{display:inline-flex;align-items:center;gap:8px;background:#1a2133;border:1px solid #33405c;border-radius:20px;padding:4px 6px 4px 14px;font-size:15px}
 .wchip button{min-height:0;width:30px;height:30px;padding:0;border-radius:50%}
 
@@ -231,3 +231,9 @@ body.oskopen .set .body{padding-bottom:300px}
 .pabig{font-weight:800;font-size:60px;line-height:1}.pasub{font-family:Barlow,sans-serif;font-size:18px;color:#d5def2;margin-top:4px}
 .pax{position:absolute;right:12px;top:14px;z-index:902;background:#071634}
 .pamap .leaflet-control-attribution{font-size:9px;white-space:nowrap}
+.pacts{display:flex;gap:8px}.pacts .sbtn{flex:1;white-space:nowrap;padding:0 10px}.pacts .fol{background:#f47a2a;color:#071634;flex:1.6}
+.stat.s3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px}.stat.s3 small{font-size:11px;letter-spacing:1px}.stat.s3 b{font-family:'Barlow Condensed',sans-serif;font-size:20px}.stat.s3 div:last-child{grid-column:span 2}.pacts .sbtn{display:flex;align-items:center;justify-content:center}
+.panel.b{gap:7px;padding-top:12px}
+.cool{gap:5px!important}.crow{display:flex;align-items:center;gap:10px;width:100%;min-height:58px;padding:3px 8px 3px 4px;background:#0d2a63;border:0;border-left:4px solid #ffd21f;border-radius:4px;color:#fff;text-align:left}.crow.em{border-left-color:#ff5a4a;background:#4a1420}
+.cn{font:800 24px 'Barlow Condensed',sans-serif;width:20px;text-align:center;color:#b9c6e4}.ci{flex:none;width:36px;height:36px}.cx{min-width:0;flex:1;line-height:1.15}.cx b{display:block;font:800 20px/1.05 'Barlow Condensed',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cx small{display:block;font:600 13px/1.2 Barlow,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cx .cw{color:#9fb4d8}
+.pacts .sbtn{padding:0 6px}
