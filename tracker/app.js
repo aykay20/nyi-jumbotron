@@ -337,7 +337,7 @@ function tick(){clearTimeout(timer);if(S.mode!=='table'||showSet||alertOn||(FOL&
 let MAP=null,tiles=null,MK=new Map(),homeMk=null,rings=null,rwyLayer=null,aptLayer=null,trailLayer=null,sel=null,picking=false;
 const TILE_URL='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg';
 const ATTR='Planes: <a href="https://adsb.fi">adsb.fi</a> · Map: <a href="https://cloudless.eox.at">EOxCloudless 2025</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025) · Close up in the US: USGS The National Map: Orthoimagery';
-const US_BOUNDS=[[24.3,-125],[49.5,-66.8]];let usgs=null,ESRI_ON=false,esriLabels=null;
+const US_BOUNDS=[[24.3,-125],[49.5,-66.8]];let usgs=null,ESRI_ON=load('ft.esri',false)===true,esriMade=null,esriLabels=null;   // the last answer counts until the new one is here
 const ATTR_ESRI='Planes: <a href="https://adsb.fi">adsb.fi</a> · Map: Powered by Esri · Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community';
 function usgsKind(k){if(ESRI_ON&&MAP){if(k==='roads'){if(!esriLabels)esriLabels=L.tileLayer('/air/esri?k=labels&z={z}&x={x}&y={y}',{maxNativeZoom:19,maxZoom:19});esriLabels.addTo(MAP)}else if(esriLabels)MAP.removeLayer(esriLabels);return}if(!usgs)return;usgs.setUrl('/air/tile?k='+k+'&z={z}&x={x}&y={y}')}
 // fetch the sharp photos around the house once, so zooming in there is instant (they are kept on the Pi)
@@ -347,7 +347,7 @@ const blackOut=y=>y.on('tileload',e=>{const im=e.tile;if(im._clean)return;try{co
     const d=g.getImageData(0,0,c.width,c.height),a=d.data;let n=0;for(let i=0;i<a.length;i+=4){if(a[i]+a[i+1]+a[i+2]<30){a[i+3]=0;n++}}
     if(!n)return;if(n>a.length/4*.97){im.style.visibility='hidden';return}g.putImageData(d,0,0);im._clean=true;im.src=c.toDataURL()}catch(er){}});
 function initMap(){
-  if(MAP||!window.L)return;
+  if(MAP||!window.L)return;esriMade=ESRI_ON;
   MAP=L.map('map',{zoomControl:true,attributionControl:true,worldCopyJump:true,minZoom:3,maxZoom:19,zoomSnap:0,inertia:true,touchZoom:true,dragging:true,doubleClickZoom:false,bounceAtZoomLimits:false,preferCanvas:true,wheelPxPerZoomLevel:90}).setView([home().lat,home().lon],11);
   MAP.zoomControl.setPosition('bottomleft');
   MAP.attributionControl.setPrefix(false);
@@ -1330,7 +1330,7 @@ function fmTiles(M){
   if(ESRI_ON)L.tileLayer('/air/esri?z={z}&x={x}&y={y}',{maxNativeZoom:19,maxZoom:19,attribution:ATTR_ESRI,keepBuffer:2,updateWhenIdle:true}).addTo(M);
   else L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR.split(' · Close')[0],keepBuffer:2,updateWhenIdle:true}).addTo(M);
   if(!ESRI_ON){const y=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:12,maxNativeZoom:16,maxZoom:19,keepBuffer:2,updateWhenIdle:true});blackOut(y);y.addTo(M)}}
-function fmInit(){if(FM)return;FM=L.map(fmap,{zoomControl:false,attributionControl:true,minZoom:2,maxZoom:15,zoomSnap:0,doubleClickZoom:true,preferCanvas:true}).setView([home().lat,home().lon],7);FM.attributionControl.setPrefix(false).setPosition('topright');
+function fmInit(){if(FM)return;esriMade=ESRI_ON;FM=L.map(fmap,{zoomControl:false,attributionControl:true,minZoom:2,maxZoom:15,zoomSnap:0,doubleClickZoom:true,preferCanvas:true}).setView([home().lat,home().lon],7);FM.attributionControl.setPrefix(false).setPosition('topright');
   fmTiles(FM);
   fmLay=L.layerGroup().addTo(FM);FM.getContainer().addEventListener('pointerdown',()=>{fmUser=nowMs()},true);}
 // the shortest way between two places, as points on the map
@@ -1406,11 +1406,15 @@ setInterval(()=>{if(!(FOL&&FOL.on)||FOLV==='card'||!FM||fmap.style.display==='no
   if(FOLV==='map'&&n-fmUser>30000){const {P}=fmData(FOL);if(fmClose&&P)FM.setView(P,FM.getZoom(),{animate:false});else if(fmUser){fmUser=0;fmFit()}}},1000);
 
 /* ---------- start ---------- */
+// which satellite map: the good one needs the owner's key. If the helper does not answer yet (it may still be starting), the last answer counts, and it is asked again until it answers
+async function esriAsk(n){let v=null;for(let i=0;i<n&&v==null;i++){try{const r=await fetch('/air/key',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(r.ok)v=!!(await r.json()).esri}catch(e){}if(v==null&&i<n-1)await new Promise(r=>setTimeout(r,1500))}
+  if(v==null){ESRI_ON=load('ft.esri',false)===true;esriLater()}else{ESRI_ON=v;save('ft.esri',v);if(esriMade!=null&&esriMade!==v){location.reload();await new Promise(()=>{})}}}   // a map was already open with the other picture
+function esriLater(){setTimeout(async()=>{try{const r=await fetch('/air/key',{cache:'no-store'});if(r.ok){const v=!!(await r.json()).esri;save('ft.esri',v);if(v!==ESRI_ON)location.reload();return}}catch(e){}esriLater()},10000)}
 async function start(){
+  await esriAsk(6);
   try{AIRLINES=await (await fetch('data/airlines.json')).json();for(const a of AIRLINES)if(a.icao)AL_ICAO[a.icao]=a}catch(e){}
   try{AIRPORTS=await (await fetch('data/airports.json')).json()}catch(e){}
   try{AIRPORTS2=await (await fetch('data/airports-medium.json')).json()}catch(e){}
-  try{ESRI_ON=!!(await (await fetch('/air/key')).json()).esri}catch(e){}
   await folPoll();
   if(S.mode==='map'){render();fitHome()}else render();
   poll();setTimeout(teamPoll,1500);setTimeout(watchPoll,3000);keyStatus();

@@ -1842,7 +1842,7 @@ function cdParts(c,w){w=Math.floor(w/1e3)*1e3;const {D,T,E}=cdAt(c);if(w>=E)retu
    for(const [u,ms] of [['days',864e5],['hours',36e5],['minutes',60e3],['seconds',1e3]])if(U.includes(u)){const n=Math.floor((z-a)/ms);out.push([n,u]);a+=n*ms;}
    while(out.length&&!out[0][0])out.shift();return out;};
  let U=c.units,r=calc(U);while(!r.length){const i=CDU.indexOf(U[U.length-1]);if(i>=4)return [[1,'seconds']];U=i===0?['days']:CDU.slice(Math.max(i+1,2));r=calc(U);}return r;}
-function cdPick(){shbTick();const n=Date.now();if(n>cdAsk||cdAsk-n>6e5){cdAsk=n+30e3;cdLoad().catch(()=>{});}if(!ftWanted()||KO_AT)return null;const w=cdNow(),L=CDL.filter(c=>w<cdAt(c).E);
+function cdPick(){shbTick();const n=Date.now();if(n>cdAsk||cdAsk-n>6e5){cdAsk=n+10e3;cdLoad().catch(()=>{});}if(!ftWanted()||KO_AT)return null;const w=cdNow(),L=CDL.filter(c=>w<cdAt(c).E);
  if(!holyNow()){const z=L.find(c=>c.time&&c.when!=='hand'&&Math.abs(cdAt(c).T-w)<60e3);if(z)return z;}
  if(CDH.id){if(WTH_AT>CDH.at||WPL-30*60e3>CDH.at)cdHand('');else{const c=CDH.id==='sample'?CDSAM:L.find(q=>q.id===CDH.id);if(c)return c;}}
  if(WTH_AT||WPL>n)return null;const A=L.filter(c=>c.when==='all');if(A.length)return A[Math.floor(n/20e3)%A.length];
