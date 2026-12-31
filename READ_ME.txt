@@ -1,4 +1,4 @@
-KANNER KREATIONS JUMBOTRON - version 10.2
+KANNER KREATIONS JUMBOTRON - version 10.3
 UPDATES INSTALL THEMSELVES: the Pi checks GitHub every hour, never during a game.
 KEYS ON THE PI'S KEYBOARD (while the jumbotron is showing):
   T = test game (about 7.5 minutes): countdown, TV intro, live plays, real NHL goals with videos and 3D replays, intermission, win screen (or Test game in the touch menu)
@@ -11,6 +11,7 @@ KEYS ON THE PI'S KEYBOARD (while the jumbotron is showing):
 CONTROLS: on a phone or computer at home, open http://<pi name>.local:8765 (press U on the Pi to see it). First visit: make up an access code.
 PLANE SCREEN EXTRAS: arrival cam (planes lining up to land), the Islanders team plane, a watch list with alerts, and a logbook of a plane's last flights (needs a FlightAware key, saved on the control page).
   Watch-list photos are saved from the control page into ~/jumbotron-private on the Pi only.
+COUNTDOWNS: make them on the control page, under Countdowns. They are saved on the Pi only and never show during hockey.
 FOLLOW A FLIGHT: Settings > Follow a flight on the plane screen, or <address>:8765/track on a phone or computer.
 AIRPLANE MODE: when there's no hockey to show, the screen shows live planes.
   - Hockey takes over 1 hour before puck drop and stays until 20 minutes after the final horn.
