@@ -213,3 +213,21 @@ body.oskopen .set .body{padding-bottom:300px}
 
 @font-face{font-family:Fig;src:url(../weather/fig.woff2) format('woff2');font-weight:300 900}
 .svui{position:absolute;right:14px;top:14px;display:flex;gap:8px;z-index:6;pointer-events:auto}.svui .sbtn.on{background:#f47a2a;border-color:#f47a2a;color:#1a0c02;font-weight:700}
+
+/* a followed flight over the house */
+.passov{position:absolute;inset:0;z-index:830;background:#071634;color:#fff;font-family:'Barlow Condensed',sans-serif}
+.pamap{position:absolute;left:0;top:0;width:560px;height:600px;background:#06101f}
+.pain{position:absolute;width:230px;height:230px;z-index:900;border:4px solid #fff;border-radius:8px;overflow:hidden;background:#06101f;box-shadow:0 3px 14px rgba(0,0,0,.8);display:none}
+.pain.br{left:312px;top:342px}.pain.bl{left:12px;top:342px}.pain.tr{left:312px;top:12px}.pain.tl{left:12px;top:12px}
+.pamap2{position:absolute;inset:0;background:#06101f}
+.paarrow{position:absolute;inset:0;z-index:900;pointer-events:none;filter:drop-shadow(0 2px 4px rgba(0,0,0,.7))}
+.paup{position:absolute;left:0;right:0;top:56px;text-align:center;font-weight:800;font-size:32px;text-shadow:0 2px 8px #000}
+.pan{position:absolute;left:14px;top:14px;z-index:901;background:rgba(7,22,52,.93);padding:6px 12px;text-align:center;font-weight:800;font-size:20px;line-height:1}
+.paside{position:absolute;left:560px;top:0;width:464px;height:600px;box-sizing:border-box;padding:0 24px 0 28px;border-left:4px solid #f47a2a;overflow:hidden}
+.pahead{margin:0 -24px 0 -28px;padding:14px 28px 12px;font-weight:800;font-size:50px;line-height:1;background:#0d2a63}
+.go .pahead,.look .pahead{background:#f47a2a;color:#071634}
+.paname{font-weight:800;font-size:28px;margin-top:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.paname span{color:#f47a2a}
+.palab{font-weight:700;font-size:17px;letter-spacing:1.5px;color:#b9c6e4}.pacount{font-weight:800;font-size:104px;line-height:.95;font-variant-numeric:tabular-nums;margin-bottom:8px}
+.pabig{font-weight:800;font-size:60px;line-height:1}.pasub{font-family:Barlow,sans-serif;font-size:18px;color:#d5def2;margin-top:4px}
+.pax{position:absolute;right:12px;top:14px;z-index:902;background:#071634}
+.pamap .leaflet-control-attribution{font-size:9px;white-space:nowrap}

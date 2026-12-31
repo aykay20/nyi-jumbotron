@@ -701,6 +701,58 @@ document.getElementById('clr').onclick=()=>{idbDo('readwrite',st=>st.clear()).th
 document.fonts.load('900 40px BS').then(()=>{window.fontsReady=true;});
 </script>
 <script>{try{horn.src='sounds/horn.mp3';hornOK=true;oppSnd.src='sounds/opponent_goal.mp3';oppOK=true;}catch(e){}}</script>
+<script>/* Does a followed flight come over the house? Used by the plane screen (the picture) and by the hockey screen (lights, sound, the thin line). */
+(function(){
+const R=Math.PI/180,FT=5280;
+const ang=(m,alt)=>Math.atan2(Math.max(0,alt),Math.max(1,m*FT))/R, brg=(e,n)=>(Math.atan2(e,n)/R+360)%360;
+// l = last position, age = how old it is in seconds, H = the house. Where it is now, and where it will be closest if it keeps flying like this
+function passOf(l,age,H,keep){
+  if(!l||l.ground||!H||!(l.gs>60)||age>75)return null;
+  const k=69.1*Math.cos(H.lat*R),v=l.gs*1.15078/3600,ve=v*Math.sin(l.trk*R),vn=v*Math.cos(l.trk*R),e=(l.lon-H.lon)*k+ve*age,n=(l.lat-H.lat)*69.1+vn*age;
+  if(Math.hypot(e,n)>90)return null;
+  const h=s=>Math.max(0,Math.min(45000,l.alt+(l.vr||0)/60*Math.max(-240,Math.min(150,age+s)))),at=s=>{const x=e+ve*s,y=n+vn*s,m=Math.hypot(x,y),a=h(s);return{s,m,b:brg(x,y),alt:a,a:ang(m,a),e:x,n:y}};
+  const tc=-(e*ve+n*vn)/(v*v),c=at(tc),see=keep||Math.min(20,c.a*.7);let up=null;
+  for(let s=0;s<=Math.max(0,tc)+1;s+=2){const q=at(s);if(q.a>=see){up=q;break}}
+  return{tc,c,now:at(0),up:up||c,see,trk:l.trk,dirTo:(l.trk+360)%360};
+}
+const good=p=>p&&p.c.alt>700&&(p.c.a>=30||p.c.m<=2.5)&&p.c.a>=6;
+class Watch{
+  constructor(){this.cur=null;this.hit={};this.done={}}
+  // list = the followed flights, age(t) = age of its last position. Gives {stage,t,p}: far, go, look, past, gone. Or null
+  tick(list,H,now,age){
+    const C=this.cur;
+    if(C){
+      if(C.end){if(now<C.end)return C;this.cur=null;return null}
+      const t=list.find(q=>q.id===C.t.id);
+      if(!t||t.state==='landed'||(t.last&&t.last.ground)){this.done[C.t.id]=now;this.cur=null;return null}
+      let p=passOf(t.last,age(t),H);C.t=t;if(p){if(good(p))C.see=p.see;else p=passOf(t.last,age(t),H,C.see)}   // after a turn the old aim still counts
+      if(!p){if(!C.lost)C.lost=now;if(now-C.lost>20)this.finish(C.stage==='look'?'past':'gone',now);return this.cur}
+      C.lost=0;C.p=p;if(!C.best||p.now.m<C.best.m)C.best=p.now;
+      const seen=p.now.a>=p.see;
+      if(t.last.t!==C.lt){C.lt=t.last.t;C.bad=!seen&&p.tc>0&&!(p.c.a>=20||p.c.m<=4)?C.bad+1:!seen&&p.tc<=0&&C.stage!=='look'?C.bad+1:0}
+      if(C.bad>=2){this.finish('gone',now);return C}
+      if(C.stage==='look'&&p.tc<-3&&(!seen||p.tc<-45)){this.finish('past',now);return C}
+      const lead=p.up.s;C.stage=C.stage==='look'||seen?'look':C.stage==='go'||lead<=100?'go':'far';return C}
+    let best=null;
+    for(const t of list){if(t.state!=='air'||!t.last||now-(this.done[t.id]||0)<720)continue;const p=passOf(t.last,age(t),H),h=this.hit[t.id]=this.hit[t.id]||{n:0,t:0};
+      if(!good(p)||p.tc<8||p.tc>300){if(t.last.t!==h.t){h.t=t.last.t;h.n=0}continue}
+      if(t.last.t!==h.t){h.t=t.last.t;h.n++}
+      if((h.n>=2||(p.tc<100&&h.n>=1))&&(!best||p.tc<best.p.tc))best={t,p}}
+    if(best){this.cur={t:best.t,p:best.p,best:best.p.now,see:best.p.see,stage:best.p.up.s<=100?'go':'far',bad:0,lt:best.t.last.t,lost:0,from:now};if(best.p.now.a>=best.p.see)this.cur.stage='look'}
+    return this.cur}
+  finish(st,now){const C=this.cur;C.stage=st;C.end=now+(st==='past'?14:9);this.done[C.t.id]=now}
+  skip(now){if(this.cur){this.done[this.cur.t.id]=now;this.cur=null}}
+}
+const near=(list,H)=>{for(const t of list)if(H&&t.last&&(t.state==='air'||t.last.gs>25)&&Math.hypot((t.last.lon-H.lon)*52,(t.last.lat-H.lat)*69)<70)return true;return false};
+const DIR=['north','northeast','east','southeast','south','southwest','west','northwest'],dir=b=>DIR[Math.round(((b%360)+360)%360/45)%8];
+const high=a=>a>=75?'Straight up':a>=57?'Very high up':a>=38?'Halfway up':a>=27?'A third of the way up':a>=14?'A quarter of the way up':'Low, near the rooftops';
+const mi=m=>m<.95?'less than a mile':Math.round(m)===1?'1 mile':Math.round(m)+' miles';
+const how=p=>p.c.a>=70?'Right over your house, going '+dir(p.dirTo):'Passes '+mi(p.c.m)+' '+dir(p.c.b)+' of your house, going '+dir(p.dirTo);
+// a pretend flight for the showroom: comes from the southwest, a little south of the house
+const demo=(H,ms0,spd=1)=>{const off=1.1,trk=62,v=250*1.15078/3600,s0=-175;return ms=>{const s=s0+(ms-ms0)/1000*spd,d=v*s,e=d*Math.sin(trk*R)+off*Math.cos(trk*R),n=d*Math.cos(trk*R)-off*Math.sin(trk*R);return{id:'demo',on:true,q:'B6 1601',name:'Sample flight',state:'air',set:1,cs:'JBU1601',route:{num:'B61601',airline:'JetBlue'},events:[],path:[],last:{lat:H.lat+n/69.1,lon:H.lon+e/(69.1*Math.cos(H.lat*R)),alt:6500+s*4,gs:250,trk,vr:240,ground:false,t:Math.floor(ms/5000)*5}}}};
+window.FLYOVER={passOf,Watch,near,dir,high,how,mi,demo};
+})();
+</script>
 <script>// ===== Kanner Kreations Jumbotron — LIVE director (version 2) =====
 // Reads the NHL feed through the little helper server on the Pi (/nhl/...), decides
 // which screen to show, and draws it with the graphics engine.
@@ -1599,6 +1651,7 @@ async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{c
   else if(c==='kosel'){koOpen();KO_CAM=KO_CAMS.findIndex(k=>k[1]==='earthcam');KO_PICK=false;koSave();koDraw();}
   else if(/^snd_(horn|opp|period|song|hype|penalty|penalty_opp|fight)$/.test(c||''))soundTest(c.slice(4));
   else if(/^cd_[a-z0-9]+$/.test(c||''))cdOpen(c.slice(3));
+  else if(c==='flyover'){clearScenes();if(KO_AT)koClose();WTH_AT=0;wthSave();FT_OFF=0;WPL=Date.now()+5*60e3;const m=Date.now();FLY.skip(0);FLY.done={};const H=flyHome()||{lat:40.6413,lon:-73.7781};flyDemo=FLYOVER.demo(H,m);const go=(n=0)=>{const f=FT&&FT.contentWindow&&FT.contentWindow.__ft;if(f&&f.passDemo)f.passDemo(m);else if(n<25)setTimeout(()=>go(n+1),400);};go();}
   else if(c==='reload')safeReload();
   else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);
   else if(/^team_[A-Z]{3}$/.test(c||'')){try{localStorage.setItem('jt.team',c.slice(5));}catch(e){}location.reload();}}}catch(e){}setTimeout(pollCmd,3000);}
@@ -1614,7 +1667,7 @@ function ftWanted(){if(DEMO||TEST||S.scene||S.queue.length||(S.preview&&performa
 function ftTick(){const on=ftWanted();
  if(on&&!FT){FT=document.createElement('iframe');FT.src='tracker/index.html?v='+encodeURIComponent(MYVER||Date.now());FT.allow='autoplay';FT.setAttribute('frameborder','0');FT.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:5;background:#000';document.body.appendChild(FT);}
  if(FT)FT.style.display=on?'block':'none';return on;}
-window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:lock')lkOn();if(!LK&&FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:kosel')koOpen();if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:weather')wthOpen();});
+window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:lock')lkOn();if(!LK&&FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:kosel')koOpen();if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:weather')wthOpen();if(FT&&e.source===FT.contentWindow&&e.data==='ft:passoff'){flyDemo=null;FLY.skip(Date.now()/1000);}});
 // ---- the Kosel, live: the Western Wall Heritage Foundation's own player, the same one that is on each of its three camera pages (thekotel.org).
 // Opens when it's tapped, or by itself for Shabbos, then stays on. An Islanders game takes the screen 1 hour before it starts, and the
 // Kosel comes back 20 minutes after it ends, for up to 30 hours after the tap ----
@@ -1869,18 +1922,29 @@ function flwNew(t){FLW=t&&t.on?t:null;FLWL=FLW?(t.all||[t]):[];const jp=FLW&&(t.
  if(holyNow())return;cdHand('');if(KO_AT)koClose();WTH_AT=0;wthSave();WPL=0;if(FT_OFF>Date.now()&&!S.scene&&!S.queue.length)FT_OFF=0;}
 function flwHold(){shbTick();if(!FLW||holyNow()||KO_AT||WTH_AT||CDH.id||!ftWanted())return false;const n=Date.now()/1000;
  return FLWL.some(t=>t.state==='landed'?n-(t.landed_at||0)<600:t.state==='air'||t.state==='lost'||(!t.when&&n-t.set<1800));}   // before takeoff: for the first half hour
-function flwBar(on){const B=on&&!TEST?FLWL.filter(t=>t.last&&!(t.state==='landed'&&Date.now()/1000-(t.landed_at||0)>600)):[],t=B.find(q=>q.landing)||B[Math.floor(Date.now()/8000)%(B.length||1)];on=!!t;if(!on){if(flwEl){flwEl.remove();flwEl=null;flwTxt='';c.style.height='';c.style.objectFit='';}return;}
+function flwBar(on){const B=on&&!TEST?FLWL.filter(t=>t.last&&!(t.state==='landed'&&Date.now()/1000-(t.landed_at||0)>600)):[],t=(flyC&&!flyC.end&&B.find(q=>q.id===flyC.t.id))||B.find(q=>q.landing)||B[Math.floor(Date.now()/8000)%(B.length||1)];on=!!t;if(!on){if(flwEl){flwEl.remove();flwEl=null;flwTxt='';c.style.height='';c.style.objectFit='';}return;}
  if(!flwEl){flwEl=document.createElement('div');flwEl.style.cssText="position:fixed;left:0;right:0;bottom:0;height:5.6vh;z-index:4;background:#071634;color:#fff;font:700 3.5vh/5.1vh 'Barlow Condensed',BS,sans-serif;white-space:nowrap;overflow:hidden;box-sizing:border-box";document.body.appendChild(flwEl);c.style.height='94.4vh';c.style.objectFit='fill';}
  const l=t.last,r=t.route||{},nm=a=>a&&(a.city||a.code)||'',e=q=>String(q).replace(/[<>&]/g,''),hh=q=>new Date(q*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
  const mid=t.state==='landed'?'Landed'+(r.to?' in '+nm(r.to):''):t.state==='lost'?'Last seen '+hh(t.seen):t.landing?'Landing now':l.ground?'On the ground':(t.where||'In the air'),cell=(q,c)=>`<span style="margin-left:2.6vw${c?';color:'+c:''}">${e(q)}</span>`;
  const h=`<div style="height:.5vh;background:#1d3a75"><div style="height:100%;width:${Math.max(0,Math.min(100,t.prog||0))}%;background:#f47a2a"></div></div><div style="display:flex;padding:0 1.6vw"><b style="color:#f47a2a">✈ ${e(flwName(t))}</b>${r.from&&r.to?cell(nm(r.from)+' to '+nm(r.to)):''}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;margin-left:2.6vw;color:#b9c6e4">${e(mid)}</span>${l.ground||t.state==='lost'?'':cell(Math.round(l.alt/100)*100>999?(Math.round(l.alt/100)*100).toLocaleString()+' ft':Math.round(l.alt)+' ft')}${t.eta&&t.state==='air'?cell('Lands '+hh(t.eta)):''}</div>`;
- if(h!==flwTxt){flwTxt=h;flwEl.innerHTML=h;}}
-async function faPoll(){try{const t=await (await fetch('/track/state?lite=1',{cache:'no-store'})).json();flwNew(t);
+ const fy=flyC&&!flyC.end&&flyC.t.id===t.id?flyC:null,sec=fy&&Math.max(0,Math.round(fy.p.tc)),h2=fy?`<div style="display:flex;height:5.6vh;line-height:5.6vh;padding:0 1.6vw;background:#f47a2a;color:#071634"><b>✈ ${e(flwName(t))}</b><span style="margin-left:2.6vw;font-weight:800">${fy.stage==='look'?'OVER YOUR HOUSE NOW':'OVER YOUR HOUSE IN '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}</span><span style="flex:1"></span><b>${fy.stage==='far'?'GET READY':fy.stage==='go'?'GO OUTSIDE':'LOOK UP'}, FACE ${FLYOVER.dir((fy.stage==='look'?fy.p.now:fy.p.up).b).toUpperCase()}</b></div>`:h;
+ if(h2!==flwTxt){flwTxt=h2;flwEl.innerHTML=h2;}}
+async function faPoll(){try{const t=await (await fetch('/track/state?lite=1'+(FLYOVER.near(FLWL,flyHome())?'&near=1':''),{cache:'no-store'})).json();flwNew(t);
   let ev=null,ft0=t;for(const q of t.all||[t])for(const e of q.events||[])if(e.t>FASEEN&&/^(Took off|Landed)/.test(e.txt)&&(!ev||e.t>ev.t)){ev=e;ft0=q;}
   if(ev&&(!FALERT||ev.t>FALERT.t)){const nm=flwName(ft0)||'YOUR FLIGHT',hh=new Date(ev.t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
    FALERT={t:ev.t};faShow((nm+' '+ev.txt).toUpperCase(),'AT '+hh.toUpperCase());const ring=()=>{faChime();fetch('/led?fx='+(/^Landed/.test(ev.txt)?'runway':'alert')).catch(()=>{});};ring();clearInterval(FAT);FAT=setInterval(ring,120000);}
- }catch(e){}setTimeout(faPoll,FLW?10000:5000);}
+ }catch(e){}setTimeout(faPoll,flyC?4000:FLW&&!FLYOVER.near(FLWL,flyHome())?10000:5000);}
 if(!DEMO)setTimeout(faPoll,5000);
+// a flight he follows comes over the house: the plane screen opens with where to look. During hockey only the thin line says it. Never on Shabbos
+const FLY=new FLYOVER.Watch();let flyC=null,flyWas='',flyDemo=null;
+function flyHome(){try{const q=JSON.parse(localStorage.getItem('ft.home'));return q&&isFinite(q.lat)?q:null;}catch(e){return null;}}
+function flyTick(){const H=flyHome(),n=Date.now();if(holyNow()||(!H&&!flyDemo)){flyC=null;flyWas='';return;}
+ let L=FLWL;if(flyDemo){const t=flyDemo(n);L=[t];if(FLY.cur&&FLY.cur.t.id!=='demo')FLY.skip(0);}
+ flyC=FLY.tick(L,H||{lat:40.6413,lon:-73.7781},n/1000,t=>Math.max(0,n/1000-t.last.t));if(flyDemo&&FLY.cur&&FLY.cur.end)flyDemo=null;
+ const k=flyC?flyC.t.id+flyC.stage:'';if(k===flyWas)return;const st=flyC&&flyC.stage,first=!flyWas;flyWas=k;if(!/^(far|go|look)$/.test(st||''))return;
+ if(first){cdHand('');if(KO_AT)koClose();WTH_AT=0;wthSave();WPL=0;if(!S.scene&&!S.queue.length)FT_OFF=0;}
+ if(!ftWanted())return;faChime();fetch('/led?fx=alert&c='+(st==='far'?'ff5a00':'ffffff')).catch(()=>{});}
+if(!DEMO)setInterval(flyTick,1000);
 
 
 

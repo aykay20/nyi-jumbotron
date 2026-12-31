@@ -1200,12 +1200,12 @@ let FOLS=[],folId='',folTurn=0,folStay=0,folJump=0,folT=0;
 const folPick=()=>{const L=FOLS;if(!L.length){FOL=FOL&&!FOL.on?FOL:{on:false};return}const n=nowMs(),land=L.find(t=>t.landing||fmDown(t));let t=L.find(q=>q.id===folId);if(n>folStay&&land&&(!t||!(t.landing||fmDown(t))))t=land;if(!t)t=L[0];
   if(t.id!==folId){folId=t.id;folTurn=n;fmClose=false;fmUser=0;fmKey=''}FOL=t};
 const fmDown=t=>t.state==='landed'&&t.now-(t.landed_at||0)+(nowMs()-folAt)/1000<75;
-async function folPoll(){clearTimeout(folT);try{const j=await (await fetch('/track/state')).json(),was=!!(FOL&&FOL.on),old=FOL,sig=t=>t&&t.on?t.id+JSON.stringify(t.last)+t.state+t.name+JSON.stringify(t.route)+(t.events||[]).length+(t.path||[]).length+t.landing:'';const before=sig(old)+FOLS.length,ps=Object.fromEntries(FOLS.map(t=>[t.id,t.state]));
+async function folPoll(){clearTimeout(folT);try{const j=await (await fetch('/track/state'+(FLYOVER.near(FOLS,HOME)?'?near=1':''))).json(),was=!!(FOL&&FOL.on),old=FOL,sig=t=>t&&t.on?t.id+JSON.stringify(t.last)+t.state+t.name+JSON.stringify(t.route)+(t.events||[]).length+(t.path||[]).length+t.landing:'';const before=sig(old)+FOLS.length,ps=Object.fromEntries(FOLS.map(t=>[t.id,t.state]));
   FOLS=j.all||(j.on?[j]:[]);folAt=nowMs();for(const t of FOLS){t.now=j.now;if(ps[t.id]&&ps[t.id]!=='landed'&&t.state==='landed'&&(KIOSK||!TESTING))fetch('/led?fx=runway').catch(()=>{})}
   if(j.jump&&j.jump!==folJump){const t=FOLS.find(q=>q.jump===j.jump);if(folJump||FOLS.length===1){if(t){folId=t.id;folTurn=nowMs();folStay=nowMs()+60000}FOLV='map';fmClose=false;fmUser=0;fmKey=''}folJump=j.jump}
   FOL=null;folPick();if(!FOL)FOL={on:false};
   if(!picking&&!alertOn&&(was!==!!FOL.on||(FOL.on&&!showSet&&sig(FOL)+FOLS.length!==before)))render(true)}catch(e){}
-  folT=setTimeout(folPoll,FOLS.some(t=>t.landing)?3000:FOLS.length?8000:10000)}
+  folT=setTimeout(folPoll,FOLS.some(t=>t.landing)||PW.cur?3000:FOLS.length?8000:10000)}
 setInterval(()=>{if(FOLS.length<2||!FOL||!FOL.on||showSet||picking||alertOn||FOLV==='all')return;const n=nowMs();if(n<folStay||n-folTurn<20000||n-fmUser<30000||FOL.landing||fmDown(FOL))return;folId=FOLS[(FOLS.findIndex(t=>t.id===FOL.id)+1)%FOLS.length].id;folTurn=n;fmClose=false;fmUser=0;fmKey='';folPick();render(true)},1000);
 async function folSet(q){try{const r=await fetch('/track/set',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'q='+encodeURIComponent(q)});
   const j=await r.json();if(!r.ok){folMsg=j.error||'That did not work.';render();return}folTyped='';folMsg='';showSet=false;folJump=1;await folPoll();render()}catch(e){folMsg='Could not reach the jumbotron helper.';render()}}
@@ -1253,10 +1253,12 @@ function renderFollow(){
 /* ---------- the followed flight on a map: solid orange = where it flew, orange dots = the direct way to where it lands ---------- */
 let FOLV='map',FM=null,fmLay=null,fmPl=null,fmClose=false,fmUser=0,fmKey='',folAt=0,fmAuto=false;
 const fmap=document.createElement('div');fmap.id='fmap';fmap.style.cssText='position:absolute;inset:0;background:#06101f;display:none;z-index:1';$('map').after(fmap);
+function fmTiles(M){
+  if(ESRI_ON)L.tileLayer('/air/esri?z={z}&x={x}&y={y}',{maxNativeZoom:19,maxZoom:19,attribution:ATTR_ESRI,keepBuffer:2,updateWhenIdle:true}).addTo(M);
+  else L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR.split(' · Close')[0],keepBuffer:2,updateWhenIdle:true}).addTo(M);
+  if(!ESRI_ON){const y=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:12,maxNativeZoom:16,maxZoom:19,keepBuffer:2,updateWhenIdle:true});blackOut(y);y.addTo(M)}}
 function fmInit(){if(FM)return;FM=L.map(fmap,{zoomControl:false,attributionControl:true,minZoom:2,maxZoom:15,zoomSnap:0,doubleClickZoom:true,preferCanvas:true}).setView([home().lat,home().lon],7);FM.attributionControl.setPrefix(false).setPosition('topright');
-  if(ESRI_ON)L.tileLayer('/air/esri?z={z}&x={x}&y={y}',{maxNativeZoom:19,maxZoom:19,attribution:ATTR_ESRI,keepBuffer:2,updateWhenIdle:true}).addTo(FM);
-  else L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR.split(' · Close')[0],keepBuffer:2,updateWhenIdle:true}).addTo(FM);
-  if(!ESRI_ON){const y=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:12,maxNativeZoom:16,maxZoom:19,keepBuffer:2,updateWhenIdle:true});blackOut(y);y.addTo(FM)}
+  fmTiles(FM);
   fmLay=L.layerGroup().addTo(FM);FM.getContainer().addEventListener('pointerdown',()=>{fmUser=nowMs()},true);}
 // the shortest way between two places, as points on the map
 function fmArc(a,b){const R=Math.PI/180,v=p=>[Math.cos(p[0]*R)*Math.cos(p[1]*R),Math.cos(p[0]*R)*Math.sin(p[1]*R),Math.sin(p[0]*R)],A=v(a),B=v(b),w=Math.acos(Math.max(-1,Math.min(1,A[0]*B[0]+A[1]*B[1]+A[2]*B[2])));if(w<.002)return [a,b];
@@ -1315,7 +1317,53 @@ async function start(){
   if(S.mode==='map'){render();fitHome()}else render();
   poll();setTimeout(teamPoll,1500);setTimeout(watchPoll,3000);keyStatus();
 }
-window.__ft={go(m,skin){scr.querySelectorAll('.alertov,.camov').forEach(x=>x.remove());alertOn=false;camOn=false;logFor=null;clearTimeout(alertTimer);lastTouch=nowMs();forceBroadcast=false;pinned=null;alertBack=null;showSet=false;picking=false;sel=null;S.mode=m;if(skin){S.skin=skin;if(MAP)clearMarkers()}saveCfg();render();if(m==='map')fitHome();poll()},S,PL,ingest,facts,render,afterData,testAlert,testCam,testWatch,testTeam,openLog,teamPoll,TEAM,get sel(){return sel},set sel(v){sel=v},setHome,activeRunways,get MAP(){return MAP},get view(){return view}};
+/* ---------- a followed flight comes over the house: where to stand, where to look, and when ---------- */
+const PW=new FLYOVER.Watch();let paEl=null,paMap=null,paLay=null,paMap2=null,paCor='',paKey='',paDemo=null,paFit=0;
+const paAge=t=>paDemo?Math.max(0,nowMs()/1000-t.last.t):Math.max(0,t.now-t.last.t+(nowMs()-folAt)/1000);
+const PAO={maxZoom:18,zoomSnap:0,dragging:false,touchZoom:false,doubleClickZoom:false,scrollWheelZoom:false,keyboard:false,preferCanvas:true,fadeAnimation:false};
+function paStop(){if(paEl){paEl.remove();paEl=null;if(paMap){paMap.remove();paMap=null}if(paMap2){paMap2.remove();paMap2=null}paCor='';paKey='';alertOn=false;render(true)}}
+function paTick(){
+  if(paDemo&&PW.cur&&PW.cur.end&&nowMs()/1000>PW.cur.end-1)paDemo=null;
+  const C=HOME||paDemo?PW.tick(paDemo?[paDemo(nowMs())]:FOLS,home(),nowMs()/1000,paAge):null;
+  if(!C||picking||(alertOn&&!paEl)){if(!C)paStop();return}
+  if(!paEl){alertOn=true;clearTimeout(timer);paEl=document.createElement('div');paEl.className='passov';
+    paEl.innerHTML=`<div class="pamap"></div><div class="pain"><div class="pamap2"></div><div class="paarrow"></div></div><div class="pan">N<br>↑</div><div class="paside"></div><button class="camx pax" aria-label="Close">✕</button>`;scr.appendChild(paEl);
+    paEl.querySelector('.pax').onclick=()=>{PW.skip(nowMs()/1000);paDemo=null;if(KIOSK)parent.postMessage('ft:passoff','*');paStop()};
+    paMap=L.map(paEl.querySelector('.pamap'),{zoomControl:false,attributionControl:true,minZoom:4,...PAO}).setView([home().lat,home().lon],11,{animate:false});
+    paMap.attributionControl.setPrefix(false).setPosition('bottomleft');fmTiles(paMap);paLay=L.layerGroup().addTo(paMap)}
+  paDraw(C)}
+function paDraw(C){
+  const {t,p,stage:st}=C,h=home(),H=[h.lat,h.lon],close=st!=='far'&&st!=='gone',look=st==='look',now=p.now,face=look?now:p.up,k=69.1*Math.cos(h.lat*R),P=[h.lat+now.n/69.1,h.lon+now.e/k];
+  // the big map stays the whole time and zooms in with the plane. Close by, the house is in the middle, so the way it leaves shows too
+  const rad=Math.max(1.1,now.m*1.12),stp=Math.ceil(Math.log(rad)/Math.log(1.18)),mid=look||st==='past',key=mid?'m'+Math.max(stp,st==='past'?9:0):'f'+Math.floor(Math.log(Math.max(.5,now.m))/Math.log(1.12));
+  if(key!==paKey){paKey=key;if(mid){const r=Math.min(4.6,Math.pow(1.18,Math.max(stp,st==='past'?9:0)));paMap.fitBounds(L.latLngBounds([h.lat-r/69.1,h.lon-r/k],[h.lat+r/69.1,h.lon+r/k]),{padding:[0,0],maxZoom:15,animate:false})}
+    else paMap.fitBounds(L.latLngBounds([P,H]),{paddingTopLeft:[80,90],paddingBottomRight:[80,90],maxZoom:14,animate:false})}
+  paLay.clearLayers();
+  const far=travel({lat:P[0],lon:P[1]},p.trk,140),bk=travel({lat:P[0],lon:P[1]},p.trk+180,Math.min(40,Math.max(0,C.p0?miles(C.p0,{lat:P[0],lon:P[1]}):0))),ln=(A,o)=>L.polyline(A,{interactive:false,...o}).addTo(paLay);if(!C.p0)C.p0={lat:P[0],lon:P[1]};
+  ln([[bk.lat,bk.lon],P],{color:'#04102a',weight:9,opacity:.55});ln([[bk.lat,bk.lon],P],{color:'#f47a2a',weight:5});if(st!=='past')ln([P,[far.lat,far.lon]],{color:'#ff9a4d',weight:4,dashArray:'1 11',lineCap:'round'});
+  const ic=(pos,html,z)=>L.marker(pos,{interactive:false,keyboard:false,zIndexOffset:z,icon:L.divIcon({className:'pm',iconSize:[0,0],html})}).addTo(paLay),dot=q=>`<div style="position:absolute;left:-${q/2}px;top:-${q/2}px;width:${q}px;height:${q}px;box-sizing:border-box;border:${q*.23}px solid #fff;background:#f47a2a;border-radius:50%;box-shadow:0 1px 6px #000"></div>`;
+  ic(P,`<div style="position:absolute;left:-36px;top:-36px;filter:drop-shadow(0 3px 4px #000)">${arrowSvg(p.trk,'#fff',72)}</div>`,900);
+  ic(H,dot(26)+`<div style="position:absolute;top:18px;left:0;transform:translateX(-50%);background:#071634;color:#fff;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">Your house</div>`,500);
+  // the small picture: his own street, and the arrow. It sits in the corner on the other side of the house from the plane's line
+  const box=paEl.querySelector('.pain'),inn=close&&st!=='past';box.style.display=inn?'block':'none';
+  if(inn){if(!paCor){const u=[Math.sin(p.c.b*R),-Math.cos(p.c.b*R)],q=[['br',1,1],['bl',-1,1],['tr',1,-1],['tl',-1,-1]].map(([n,x,y])=>[n,-(x*u[0]+y*u[1])+(y>0?.02:0)]).sort((a,b)=>b[1]-a[1]);paCor=q[0][0]}box.className='pain '+paCor;
+    if(!paMap2){paMap2=L.map(paEl.querySelector('.pamap2'),{zoomControl:false,attributionControl:false,...PAO}).setView(H,17,{animate:false});fmTiles(paMap2);L.marker(H,{interactive:false,keyboard:false,icon:L.divIcon({className:'pm',iconSize:[0,0],html:dot(20)})}).addTo(paMap2)}
+    paEl.querySelector('.paarrow').innerHTML=face.a>=75?`<div class="paup">STRAIGHT UP</div>`:`<svg width="230" height="230" viewBox="-115 -115 230 230"><g transform="rotate(${face.b.toFixed(1)})"><path d="M-10 -20 L-10 -66 L-28 -66 L0 -104 L28 -66 L10 -66 L10 -20 Z" fill="#f47a2a" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/></g></svg>`}
+  const up=face.a>=75;paEl.querySelector('.pan').style.left=inn&&paCor==='tl'?'498px':'14px';
+  const sec=Math.max(0,Math.ceil(p.tc)),mm=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'),nm=t.name||folBrand(t)||(t.route&&t.route.airline)||t.q,num=folNum(t)||(t.name?t.q:''),F=FLYOVER;
+  const a=Math.min(90,face.a),r=132,ax=26,ay=150,px=ax+r*Math.cos(a*R),py=ay-r*Math.sin(a*R);
+  const gauge=`<svg width="412" height="172" viewBox="0 0 412 172" aria-hidden="true"><path d="M${ax} ${ay-r} A${r} ${r} 0 0 1 ${ax+r} ${ay}" fill="none" stroke="#2b4a86" stroke-width="3"/><path d="M4 ${ay}H200" stroke="#b9c6e4" stroke-width="3"/><path d="M${ax} ${ay} L${px.toFixed(1)} ${py.toFixed(1)}" stroke="#f47a2a" stroke-width="5" stroke-dasharray="2 10" stroke-linecap="round"/><circle cx="${ax}" cy="${ay}" r="9" fill="#f47a2a" stroke="#fff" stroke-width="4"/><g transform="translate(${px.toFixed(1)} ${py.toFixed(1)}) scale(1.7) translate(-12 -12)" style="color:#fff">${PLANE}</g>
+   <text x="212" y="74" font-family="Barlow Condensed" font-weight="700" font-size="17" letter-spacing="1.5" fill="#b9c6e4">HOW HIGH TO LOOK</text>${(q=>{const i=q.length>14?q.lastIndexOf(' ',q.length>20?12:14):-1;return (i>0?[q.slice(0,i),q.slice(i+1)]:[q]).map((w,j)=>`<text x="212" y="${106+j*31}" font-family="Barlow Condensed" font-weight="800" font-size="31" fill="#fff">${w}</text>`).join('')})(F.high(face.a))}</svg>`;
+  const head={far:'GET READY',go:'GO OUTSIDE NOW',look:'LOOK UP NOW',past:'THAT WAS IT',gone:'IT TURNED AWAY'}[st];
+  const body=st==='past'?`<div class="pabig" style="font-size:52px;margin-top:40px">${C.best.a>=70?'It flew right over your house':'It passed '+F.mi(C.best.m)+' '+F.dir(C.best.b)+' of your house'}</div><div class="pasub">At ${esc(U.alt(Math.round(C.best.alt/100)*100))}</div>`
+   :st==='gone'?`<div class="pabig" style="font-size:44px;margin-top:40px">It won't come over your house after all.</div><div class="pasub">Still following it on the map.</div>`
+   :`<div class="palab" style="margin-top:14px">${look&&p.tc<=0?'CLOSEST':'CLOSEST TO YOUR HOUSE IN'}</div><div class="pacount">${look&&p.tc<=0?'NOW':mm}</div>
+     <div class="palab">FACE</div><div class="pabig">${(up?'Any way':F.dir(face.b)).toUpperCase()}</div><div class="pasub">${esc(F.how(p))}</div>${gauge}`;
+  paEl.className='passov '+st;
+  paEl.querySelector('.paside').innerHTML=`<div class="pahead">${head}</div><div class="paname">${esc(nm)}${num&&num!==nm?` <span>${esc(num)}</span>`:''}</div>${body}`;
+}
+setInterval(paTick,500);
+window.__ft={passDemo(m0){PW.skip(0);PW.done={};paStop();paDemo=FLYOVER.demo(home(),m0)},go(m,skin){paDemo=null;PW.skip(0);paStop();scr.querySelectorAll('.alertov,.camov').forEach(x=>x.remove());alertOn=false;camOn=false;logFor=null;clearTimeout(alertTimer);lastTouch=nowMs();forceBroadcast=false;pinned=null;alertBack=null;showSet=false;picking=false;sel=null;S.mode=m;if(skin){S.skin=skin;if(MAP)clearMarkers()}saveCfg();render();if(m==='map')fitHome();poll()},S,PL,ingest,facts,render,afterData,testAlert,testCam,testWatch,testTeam,openLog,teamPoll,TEAM,get sel(){return sel},set sel(v){sel=v},setHome,activeRunways,get MAP(){return MAP},get view(){return view}};
 start();
 })();
 
