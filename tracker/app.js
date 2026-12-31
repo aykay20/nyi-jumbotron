@@ -121,7 +121,7 @@ async function poll(){
     ingest(await r.json(),area);lastOK=nowMs();fails=0;
   }catch(e){fails++}
   afterData();
-  clearTimeout(poll.t);poll.t=setTimeout(poll,nm>120?10000:5000);
+  clearTimeout(poll.t);poll.t=setTimeout(poll,FOL&&FOL.on?20000:nm>120?10000:5000);
 }
 
 /* ---------- plane facts lookups (adsbdb), one at a time ---------- */
@@ -309,7 +309,8 @@ radar:(f,L)=>{const r=Math.min(1,f.dist/Math.max(5,S.radius))*230,a=bearing(home
  </div>
  ${dots('#3dff8a')}${credit}</div>`}};
 const gear=`<button class="sbtn" data-act="set" aria-label="Settings">⚙ Settings</button>`;
-const btns=extra=>`<div class="sbtns">${extra}${gear}</div>`;
+const btns=extra=>`<div class="sbtns">${folHid&&FOLS.length?`<button class="sbtn" data-act="folback" style="background:#f47a2a;color:#071634">✈ Back to ${esc(FOLS.length>1?'my flights':folNm(FOLS[0]))}</button>`:''}${extra}${gear}</div>`;
+const regBtn='<button class="sbtn" data-act="folreg">Regular planes</button>';
 function quietCard(){
   const all=[...PL.values()].filter(p=>!p.ground);
   return `<div class="card" data-quiet="1" style="background:#071634;padding:40px 48px">
@@ -1123,6 +1124,8 @@ function wire(){
   view.querySelectorAll('.pdots .pd[data-dot]').forEach(el=>el.onclick=e=>{e.stopPropagation();const i=+el.dataset.dot;if(i>=0&&i<cyc().length){idx=i;render();}});
   view.querySelectorAll('[data-act]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.act;
     if(a==='folcard'||a==='folmap'||a==='folall'){FOLV=a.slice(3);fmKey='';fmUser=0;render();return}
+    else if(a==='folreg'){folHide();render();if(S.mode==='map')fitHome();poll();return}
+    else if(a==='folback'){folShow();render();return}
     else if(a==='foltrip'){fmUser=0;fmClose=!fmClose;fmFit();render(true);return}
     else if(a==='set'){showSet=true}else if(a==='done'){showSet=false}
     else if(a==='map'){alertBack=null;S.mode='map';sel=null;saveCfg();render();fitHome();poll();return}
@@ -1164,7 +1167,7 @@ function wire(){
   {const i=$('addr');if(i)i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){pickAddr=i.value;findAddr()}};}
   view.querySelectorAll('[data-k]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.k;folTyped=k==='DEL'?folTyped.slice(0,-1):(folTyped+k).slice(0,8);folMsg='';render()});
   view.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;homeMsg='';keyMsg='';if(tab==='logbook')keyStatus().then(()=>{if(showSet&&tab==='logbook')render()});render()});
-  view.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{alertBack=null;S.mode=b.dataset.m;sel=null;showSet=false;saveCfg();render();if(S.mode==='map')fitHome();poll()});
+  view.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{folHide();alertBack=null;S.mode=b.dataset.m;sel=null;showSet=false;saveCfg();render();if(S.mode==='map')fitHome();poll()});
   view.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{S.style=b.dataset.st;saveCfg();render()});
   view.querySelectorAll('[data-sk]').forEach(b=>b.onclick=()=>{S.skin=b.dataset.sk;saveCfg();if(MAP)clearMarkers();render()});
   view.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const k=b.dataset.s,v=b.dataset.v;S[k]=typeof DEF[k]==='number'?+v:typeof DEF[k]==='boolean'?v==='true':v;idx=0;saveCfg();if(MAP){buildStatic();clearMarkers()}render()});
@@ -1196,12 +1199,15 @@ addEventListener('resize',fit);fit();
 let FOL=null,folTyped='',folMsg='',MYIP='';
 fetch('/info').then(r=>r.json()).then(j=>{MYIP=j.ip||''}).catch(()=>{});
 // several flights: they take turns, 20 seconds each. One that is landing goes first. Tap a name to stay on it for 2 minutes
+// "Regular planes": he can look at all the planes while a flight is being followed. It comes back when he taps its name, or when it starts to land
+let folHid=null;function folHide(){if(!FOLS.length)return;folHid={land:FOLS.filter(t=>t.landing||t.state==='landed').map(t=>t.id),jump:folJump};FOL={on:false};showSet=false}
+function folShow(){folHid=null;fmKey='';fmUser=0;FOLV='map';FOL=null;folPick()}
 let FOLS=[],folId='',folTurn=0,folStay=0,folJump=0,folT=0;
-const folPick=()=>{const L=FOLS;if(!L.length){FOL=FOL&&!FOL.on?FOL:{on:false};return}const n=nowMs(),land=L.find(t=>t.landing||fmDown(t));let t=L.find(q=>q.id===folId);if(n>folStay&&land&&(!t||!(t.landing||fmDown(t))))t=land;if(!t)t=L[0];
+const folPick=()=>{const L=FOLS;if(folHid&&(!L.length||L.some(t=>(t.landing||fmDown(t))&&!folHid.land.includes(t.id))||folJump!==folHid.jump))folHid=null;if(folHid){FOL={on:false};return}if(!L.length){FOL=FOL&&!FOL.on?FOL:{on:false};return}const n=nowMs(),land=L.find(t=>t.landing||fmDown(t));let t=L.find(q=>q.id===folId);if(n>folStay&&land&&(!t||!(t.landing||fmDown(t))))t=land;if(!t)t=L[0];
   if(t.id!==folId){folId=t.id;folTurn=n;fmClose=false;fmUser=0;fmKey=''}FOL=t};
 const fmDown=t=>t.state==='landed'&&t.now-(t.landed_at||0)+(nowMs()-folAt)/1000<75;
 async function folPoll(){clearTimeout(folT);try{const j=await (await fetch('/track/state'+(FLYOVER.near(FOLS,HOME)?'?near=1':''))).json(),was=!!(FOL&&FOL.on),old=FOL,sig=t=>t&&t.on?t.id+JSON.stringify(t.last)+t.state+t.name+JSON.stringify(t.route)+(t.events||[]).length+(t.path||[]).length+t.landing:'';const before=sig(old)+FOLS.length,ps=Object.fromEntries(FOLS.map(t=>[t.id,t.state]));
-  FOLS=j.all||(j.on?[j]:[]);folAt=nowMs();for(const t of FOLS){t.now=j.now;if(ps[t.id]&&ps[t.id]!=='landed'&&t.state==='landed'&&(KIOSK||!TESTING))fetch('/led?fx=runway').catch(()=>{})}
+  FOLS=(j.all||(j.on?[j]:[])).filter(t=>t.state!=='landed'||j.now-(t.landed_at||0)<90);folAt=nowMs();for(const t of FOLS){t.now=j.now;if(ps[t.id]&&ps[t.id]!=='landed'&&t.state==='landed'&&(KIOSK||!TESTING))fetch('/led?fx=runway').catch(()=>{})}
   if(j.jump&&j.jump!==folJump){const t=FOLS.find(q=>q.jump===j.jump);if(folJump||FOLS.length===1){if(t){folId=t.id;folTurn=nowMs();folStay=nowMs()+60000}FOLV='map';fmClose=false;fmUser=0;fmKey=''}folJump=j.jump}
   FOL=null;folPick();if(!FOL)FOL={on:false};
   if(!picking&&!alertOn&&(was!==!!FOL.on||(FOL.on&&!showSet&&sig(FOL)+FOLS.length!==before)))render(true)}catch(e){}
@@ -1219,7 +1225,7 @@ function renderFollow(){
   const big={searching:'Looking for the plane',gate:'At the gate',air:t.where||'In the air',lost:'Out of tracker range',landed:'Landed'+(to?' in '+(to.city||to.code):'')}[st]||'';
   const small={searching:'It shows up once the plane turns on its tracker, usually at the gate or when it takes off. Checking every 15 seconds.',
    gate:fr?'Waiting to leave '+(fr.city||fr.code):'Waiting to leave',air:L&&L.vr>500?'Climbing':L&&L.vr<-500?'Heading down':'Cruising',
-   lost:'No live position since '+(t.seen?hhmm(t.seen*1000):'a while')+'. This is normal over the ocean or far from land. It comes back when the plane does.',landed:'Stops following by itself in 45 minutes.'}[st]||'';
+   lost:'No live position since '+(t.seen?hhmm(t.seen*1000):'a while')+'. This is normal over the ocean or far from land. It comes back when the plane does.',landed:'The regular planes come back in a minute.'}[st]||'';
   const left=t.eta?Math.max(0,t.eta-t.now)/3600:null,lt=left==null?'—':left>=1?Math.floor(left)+' H '+String(Math.round(left%1*60)).padStart(2,'0')+' M':Math.round(left*60)+' MIN';
   const tiles=[['HEIGHT',L?(L.ground?'ON THE GROUND':U.alt(L.alt)):'—'],['SPEED',L&&!L.ground?U.spd(L.gs):'—'],[t.eta_src?'LANDS (FLIGHTAWARE)':'LANDS ABOUT',t.eta?hhmm(t.eta*1000):'—'],['TIME LEFT',st==='air'?lt:'—']];
   const ev=(t.events||[]).slice(-4).reverse();
@@ -1247,7 +1253,7 @@ function renderFollow(){
   <div style="background:rgba(255,255,255,.07);border-top:4px solid #fff;padding:8px 12px;font-family:'Barlow';font-size:13px;line-height:1.45"><div style="font-family:'Barlow Condensed';font-size:15px;letter-spacing:1.5px;color:#b9c6e4;font-weight:700">UPDATES</div>
    ${ev.length?ev.map(e=>`<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b style="color:#f47a2a">${hhmm(e.t*1000)}</b> ${esc(e.txt)}</div>`).join(''):'<div style="color:#8d98ab">None yet</div>'}</div>
  </div>
- <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com, VRS standing data</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+(FOLS.length>1?`<div style="position:absolute;right:20px;top:18px;display:flex;gap:8px;z-index:6">${folChips()}</div>`:'')+btns(st==='landed'?'':'<button class="sbtn" data-act="folmap">Map</button>');
+ <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com, VRS standing data</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+(FOLS.length>1?`<div style="position:absolute;right:20px;top:18px;display:flex;gap:8px;z-index:6">${folChips()}</div>`:'')+btns(st==='landed'?'':'<button class="sbtn" data-act="folmap">Map</button>'+regBtn);
 }
 
 /* ---------- the followed flight on a map: solid orange = where it flew, orange dots = the direct way to where it lands ---------- */
@@ -1268,12 +1274,39 @@ const fmNear=(p,c)=>{let l=p[1];while(l-c>180)l-=360;while(l-c<-180)l+=360;retur
 // where it is right now: the last position, moved ahead by its speed (up to a minute and a half)
 const FMC=['#f47a2a','#4cc3ff','#7be36a','#ff7ac0','#ffd84a','#b79bff','#ffffff','#5fe0c8'],folNm=t=>t.name||folNum(t)||t.q,folCity=a=>a&&(a.city||a.code)||'';
 const folChips=()=>FOLS.map((t,i)=>`<button data-act="folsel" data-i="${esc(t.id)}" style="border:0;border-radius:6px;padding:9px 14px;font:800 19px 'Barlow Condensed';white-space:nowrap;background:${FOLV!=='all'&&t.id===FOL.id?'#f47a2a':'rgba(7,22,52,.93)'};color:#fff">${FOLV==='all'?`<i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${FMC[i%8]};margin-right:8px"></i>`:''}${esc(folNm(t))}</button>`).join('');
-function fmPos(t){const l=t&&t.last;if(!l)return null;const age=t.now-l.t+(nowMs()-folAt)/1000;if(l.ground||t.state!=='air'||age<0)return [l.lat,l.lon];const q=travel({lat:l.lat,lon:l.lon},l.trk,l.gs*1.15078*Math.min(age,90)/3600);return [q.lat,q.lon]}
+// where it is on the screen: a few seconds late, but only along positions that really came in
+const PLAY=new CAM.Play(),fmLag=t=>t.landing||t.state==='landed'||FLYOVER.near([t],HOME)?13:28,srvNow=t=>t.now+(nowMs()-folAt)/1000,fmAt=t=>PLAY.at(t,srvNow(t),fmLag(t),nowMs());
+function fmPos(t){const q=t&&t.last?fmAt(t):null;return q?[q.lat,q.lon]:null}
 function fmData(t){const r=t.route||{},ok=a=>a&&a.lat!=null&&a.lon!=null?[+a.lat,+a.lon]:null;let F=ok(r.from),T=ok(r.to),P=fmPos(t);const c=F?F[1]:P?P[1]:home().lon;if(F)F=fmNear(F,c);if(P)P=fmNear(P,c);if(T)T=fmNear(T,P?P[1]:c);return {F,T,P,c}}
 // the landing: the plane and the airport fill the map, so it zooms in by itself as they get closer
 const fmLand=()=>FOLV==='map'&&FOL&&(FOL.landing||fmDown(FOL));let fmLandAt=0;
-function fmFollow(first){const {T,P}=fmData(FOL);if(!P)return;fmLandAt=nowMs();const near=T&&FM.distance(P,T)<2500,B=near||!T?L.latLngBounds([P,P]).pad(0):L.latLngBounds([P,T]),o={paddingTopLeft:[110,190],paddingBottomRight:[190,150],maxZoom:near||fmDown(FOL)?15:14};first?FM.fitBounds(B,{...o,animate:false}):FM.flyToBounds(B,{...o,duration:2.2,easeLinearity:.4})}
-function fmFit(){if(!FM)return;if(fmLand()){fmFollow(true);return}const L0=FOLV==='all'?FOLS:[FOL],B=[];let P1=null;for(const t of L0){const {F,T,P}=fmData(t);B.push(...[F,T,P].filter(Boolean));if(F&&T)B.push(...fmRun(fmArc(F,T),F[1]));P1=P1||P}
+// the landing: the map stands still while the plane glides over it, and zooms in a step each time the plane has come much closer
+let LC=null,lcS=null,lcFlag='';
+const PL2D=new Path2D(PLANE.match(/d="([^"]+)"/)[1]);
+function cvLine(x,A,col,w,dots){if(A.length<2)return;x.lineJoin=x.lineCap='round';const go=()=>{x.beginPath();A.forEach((q,i)=>i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]));x.stroke()};if(dots)x.setLineDash([.1,11]);else{x.strokeStyle='rgba(4,16,42,.55)';x.lineWidth=w+4;go()}x.strokeStyle=col;x.lineWidth=w;go();x.setLineDash([])}
+function cvPlane(x,q,trk,size){x.save();x.translate(q[0],q[1]);x.rotate(trk*R);x.scale(size/24,size/24);x.translate(-12,-12);x.shadowColor='rgba(0,0,0,.8)';x.shadowBlur=5;x.shadowOffsetY=2;x.fillStyle='#fff';x.fill(PL2D);x.restore()}
+function cvSpot(x,q,name,home){x.beginPath();x.arc(q[0],q[1],home?13:8,0,7);x.fillStyle='#fff';x.fill();x.beginPath();x.arc(q[0],q[1],home?7:4,0,7);x.fillStyle=home?'#f47a2a':'#0b2350';x.fill();
+  if(!name)return;x.font="800 20px 'Barlow Condensed'";const w=x.measureText(name).width+20;x.fillStyle='#071634';x.fillRect(q[0]-w/2,q[1]+(home?18:13),w,28);x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(name,q[0],q[1]+(home?33:28))}
+function lcStop(){if(LC){LC.remove();LC=null;lcS=null}}
+function lcFrame(){
+  const t=FOL,on=t&&t.on&&fmLand()&&!alertOn&&!showSet&&!picking&&fmap.style.display!=='none';if(!on){if(LC&&!alertOn&&!(t&&fmLand()))lcStop();return}
+  const p=fmAt(t),r=t.route||{},T=r.to&&r.to.lat!=null?[+r.to.lat,+r.to.lon]:null;if(!p)return;
+  if(!LC){LC=new CAM.Cam(scr,1024,600,fmTiles,1,true);fmap.after(LC.el);lcS={d:0,stage:'',at:0}}
+  const S1=lcS,P=[p.lat,p.lon],d=T?miles({lat:P[0],lon:P[1]},{lat:T[0],lon:T[1]}):0,n=performance.now(),down=t.state==='landed'&&p.c>=(t.landed_at||0)-14&&d<4,v0=LC.tick(),pad=[190,190,160,110];
+  if(!LC.busy){const q=v0&&LC.px(v0,P[0],P[1]),off=q&&(q[0]<60||q[0]>964||q[1]<100||q[1]>490),box=(c,m)=>[[c[0]-m/69.1,c[1]-m/52],[c[0]+m/69.1,c[1]+m/52]];let go=null;
+    if(!v0)go=T?[P,T]:box(P,5);
+    else if(down){if(S1.stage!=='down'||off){S1.stage='down';go=box(P,.55)}}
+    else if(T&&d<1.8){if(S1.stage!=='end'){S1.stage='end';go=box(T,1.5)}}
+    else if(T&&n-S1.at>6000&&(d<S1.d*.55||off||(S1.stage==='end'&&d>3))){S1.stage='';go=[P,T]}
+    if(go){S1.d=d;S1.at=n;LC.go(LC.fit(go,S1.stage?[130,60,120,60]:pad,down?16:14),!v0)}}
+  const v=LC.tick(),x=LC.x;if(!v)return;x.clearRect(0,0,1024,600);const X=a=>LC.px(v,a[0],a[1]);
+  if(T&&!down&&d>.6)cvLine(x,[X(P),X(T)],'#ff9a4d',4,true);
+  cvLine(x,PLAY.line(t,p).map(X),'#f47a2a',5);if(T)cvSpot(x,X(T),folCity(r.to));cvPlane(x,X(P),p.trk,58);
+  if(p.wait>30&&!down){x.font="700 19px 'Barlow Condensed'";const m='Waiting for the plane’s next position',w=x.measureText(m).width+24;x.fillStyle='rgba(7,22,52,.93)';x.fillRect(16,122,w,32);x.fillStyle='#ffd84a';x.textAlign='left';x.textBaseline='middle';x.fillText(m,28,139)}
+  const f=t.id+down;if(f!==lcFlag){lcFlag=f;render(true)}
+}
+(function loop(){requestAnimationFrame(loop);const n=performance.now();if(!loop.t||n-loop.t<30){loop.t=loop.t||n;return}loop.t=n;try{lcFrame();paFrame()}catch(e){if(!loop.e){loop.e=1;console.error(e)}}})();
+function fmFit(){if(!FM)return;const L0=FOLV==='all'?FOLS:[FOL],B=[];let P1=null;for(const t of L0){const {F,T,P}=fmData(t);B.push(...[F,T,P].filter(Boolean));if(F&&T)B.push(...fmRun(fmArc(F,T),F[1]));P1=P1||P}
   if(fmClose&&P1&&FOLV==='map')FM.setView(P1,Math.max(8,Math.min(10,FM.getZoom()<8?8:FM.getZoom())),{animate:false});
   else if(B.length>1)FM.fitBounds(L.latLngBounds(B),{paddingTopLeft:[70,120],paddingBottomRight:[70,150],maxZoom:10,animate:false});else if(P1)FM.setView(P1,8,{animate:false});else FM.setView([home().lat,home().lon],7,{animate:false})}
 const fmMk={};
@@ -1283,29 +1316,27 @@ function fmDraw(){const was={};for(const k in fmMk){was[k]=fmMk[k].getLatLng();d
   const line=A=>{if(A.length<2)return;L.polyline(A,{color:'#04102a',weight:w+4,opacity:.55,interactive:false}).addTo(fmLay);L.polyline(A,{color:col,weight:w,opacity:1,interactive:false}).addTo(fmLay)},dots=A=>{if(A.length>1)L.polyline(A,{color:all?col:'#ff9a4d',weight:4,opacity:.95,dashArray:'1 11',lineCap:'round',interactive:false}).addTo(fmLay)};
   if(P){const pts=t.path||[];let cur=F?F[1]:P[1],run=[];
     if(F){const p0=pts.length?[pts[0][0],pts[0][1]]:P,gap=miles({lat:F[0],lon:F[1]},{lat:p0[0],lon:p0[1]});if(gap>12)dots(fmRun(fmArc(F,p0),cur));else if(!t.last.ground)run=[F]}   // the part before the Pi was watching: dots until the real path is known
-    for(const p of pts){const q=fmNear([p[0],p[1]],cur);cur=q[1];run.push(q)}if(!t.last.ground||pts.length)run.push(fmNear(P,cur));line(run);if(T&&t.state!=='landed')dots(fmRun(fmArc(P,T),P[1]))}
+    const pq=fmAt(t);for(const p of PLAY.line(t,pq).slice(0,-1)){const q=fmNear(p,cur);cur=q[1];run.push(q)}if(!t.last.ground||pts.length)run.push(fmNear(P,cur));line(run);if(T&&t.state!=='landed')dots(fmRun(fmArc(P,T),P[1]))}
   else if(F&&T)dots(fmRun(fmArc(F,T),F[1]));
   const r=t.route||{};for(const [p,a] of [[F,r.from],[T,r.to]])if(p&&!seen[a.code]){seen[a.code]=1;L.marker(p,{interactive:false,keyboard:false,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-8px;top:-8px;width:16px;height:16px;box-sizing:border-box;border:4px solid #fff;background:#0b2350;border-radius:50%"></div><div style="position:absolute;top:13px;left:0;transform:translateX(-50%);background:#071634;color:#fff;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">${esc(folCity(a))}</div>`})}).addTo(fmLay)}
   let at='left:30px;top:-15px';if(all&&P){const q=pt(P),w=folNm(t).length*10+22,O=[[30,-15],[-30-w,-15],[-w/2,-60],[-w/2,32],[30,-52],[30,24],[-30-w,-52],[-30-w,24]],o=O.find(o=>!hit([q.x+o[0],q.y+o[1],q.x+o[0]+w,q.y+o[1]+30]))||O[0];boxes.push([q.x+o[0],q.y+o[1],q.x+o[0]+w,q.y+o[1]+30]);at=`left:${o[0]}px;top:${o[1]}px`}
   const M=land&&was[t.id]&&P&&Math.abs(was[t.id].lat-P[0])+Math.abs(was[t.id].lng-P[1])<.03?was[t.id]:P;   // no jump when a new position comes in
-  if(P)fmMk[t.id]=L.marker(M,{interactive:all,keyboard:false,zIndexOffset:900,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-29px;top:-29px;filter:drop-shadow(0 2px 3px #000);opacity:${far?.6:1}">${arrowSvg(t.last.trk||0,'#fff',58)}</div>${all?`<div style="position:absolute;${at};background:${col};color:#071634;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">${esc(folNm(t))}</div>`:''}`})}).on('click',()=>{folId=t.id;folStay=nowMs()+120000;FOLV='map';fmKey='';folPick();render(true)}).addTo(fmLay)})}
+  if(P)fmMk[t.id]=L.marker(M,{interactive:all,keyboard:false,zIndexOffset:900,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-29px;top:-29px;filter:drop-shadow(0 2px 3px #000);opacity:${far?.6:1}">${arrowSvg((fmAt(t)||t.last).trk||0,'#fff',58)}</div>${all?`<div style="position:absolute;${at};background:${col};color:#071634;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">${esc(folNm(t))}</div>`:''}`})}).on('click',()=>{folId=t.id;folStay=nowMs()+120000;FOLV='map';fmKey='';folPick();render(true)}).addTo(fmLay)})}
 function renderFolMap(){const all=FOLV==='all',t=FOL,r=t.route||{},l=t.last,st=t.state,land=fmLand();fmap.style.display='block';fmInit();FM.invalidateSize(false);
   const key=(all?FOLS:[t]).map(t=>[t.id,!!t.last,t.route&&t.route.from&&t.route.from.code,t.route&&t.route.to&&t.route.to.code].join()).join(';')+FOLV+(land?'L':'');
-  if(key!==fmKey){const zoomIn=land&&fmKey&&!fmKey.endsWith('L')&&fmKey.startsWith(t.id);fmKey=key;zoomIn?fmFollow(false):fmFit()}fmDraw();
+  if(key!==fmKey){const _=0;fmKey=key;fmFit()}if(!land)fmDraw();
   const pfx=(t.cs||'').slice(0,3),cat=airlineByIcao(t.brand||pfx),nm=t.name||folBrand(t)||r.airline||(cat&&cat.name)||t.cs||t.q,num=folNum(t)||(t.name?t.q:'');
   const left=t.eta?Math.max(0,t.eta-t.now-(nowMs()-folAt)/1000):null,lt=left==null?'—':left>=3600?Math.floor(left/3600)+' H '+String(Math.floor(left%3600/60)).padStart(2,'0')+' M':Math.max(1,Math.round(left/60))+' MIN';
-  const big=st==='landed'?'Landed'+(r.to?' in '+folCity(r.to):''):t.landing?'Landing in '+folCity(r.to)+(left!=null?left<60?', any moment':' in about '+Math.max(1,Math.round(left/60))+' minute'+(Math.round(left/60)>1?'s':''):''):({searching:'Looking for the plane',gate:'On the ground'+(r.from?' in '+folCity(r.from):''),air:t.where||'In the air',lost:'Last seen '+(t.seen?hhmm(t.seen*1000):'')}[st]||''),small={searching:t.now-t.set>150?'Already flying? Type the callsign from Flightradar24, like RPA5812.':'It shows up when its tracker turns on, at the gate or at takeoff.',lost:'No tracker can hear it right now. Normal over the ocean.'}[st]||'';
+  const seenDown=st==='landed'&&(!land||lcFlag===t.id+true),big=seenDown?'Landed'+(r.to?' in '+folCity(r.to):''):t.landing||st==='landed'?'Landing in '+folCity(r.to)+(st==='landed'?', any moment':left!=null?left<60?', any moment':' in about '+Math.max(1,Math.round(left/60))+' minute'+(Math.round(left/60)>1?'s':''):''):({searching:'Looking for the plane',gate:'On the ground'+(r.from?' in '+folCity(r.from):''),air:t.where||'In the air',lost:'Last seen '+(t.seen?hhmm(t.seen*1000):'')}[st]||''),small={searching:t.now-t.set>150?'Already flying? Type the callsign from Flightradar24, like RPA5812.':'It shows up when its tracker turns on, at the gate or at takeoff.',lost:'No tracker can hear it right now. Normal over the ocean.'}[st]||'';
   const cell=(k,v)=>`<div style="min-width:0"><div style="font:700 15px 'Barlow Condensed';letter-spacing:1.5px;color:#b9c6e4">${k}</div><div style="font:800 30px 'Barlow Condensed';line-height:1.1;white-space:nowrap">${esc(v)}</div></div>`;
   const head=all?'':`<div style="position:absolute;left:16px;top:14px;background:${land?'#f47a2a':'rgba(7,22,52,.93)'};border-left:8px solid ${land?'#fff':'#f47a2a'};padding:8px 18px 10px;color:${land?'#0b1730':'#fff'};max-width:${FOLS.length>1?520:640}px;pointer-events:none"><div style="font:800 32px 'Barlow Condensed';line-height:1.1;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}${num&&num!==nm?` <span style="color:${land?'#fff':'#f47a2a'}">${esc(num)}</span>`:''}</div><div style="font:${land?'800 27px':'700 21px'} 'Barlow Condensed';margin-top:2px">${esc(big)}</div>${small?`<div style="font-size:15px;color:#b9c6e4;margin-top:2px">${small}</div>`:''}</div>`;
   const foot=all?FOLS.slice(0,4).map(t=>cell(esc(folNm(t)).toUpperCase(),t.state==='air'&&t.eta?'Lands '+hhmm(t.eta*1000):{gate:'At the gate',lost:'Out of range',landed:'Landed',searching:'Looking'}[t.state]||'In the air')).join(''):cell('HEIGHT',l?(l.ground?'GROUND':U.alt(l.alt)):'—')+cell('SPEED',l&&!l.ground?U.spd(l.gs):'—')+cell('LANDS',t.eta?hhmm(t.eta*1000):'—')+cell('TIME LEFT',st==='air'?lt:'—');
   view.innerHTML=`<div class="mapui">${head}${FOLS.length>1?`<div style="position:absolute;right:16px;top:28px;display:flex;flex-direction:column;align-items:flex-end;gap:6px">${folChips()}</div>`:''}
-   <div style="position:absolute;left:0;right:0;bottom:0;height:88px;background:rgba(7,22,52,.93);border-top:4px solid #f47a2a;color:#fff;display:flex;align-items:center;gap:${all?28:34}px;padding:0 16px 0 24px;box-sizing:border-box">${foot}</div>${btns((FOLS.length>1&&!all?'<button class="sbtn" data-act="folall">All flights</button>':'')+(!all&&l&&!land?`<button class="sbtn" data-act="foltrip">${fmClose?'Whole trip':'Close up'}</button>`:'')+(all?'<button class="sbtn" data-act="folmap">One flight</button>':'<button class="sbtn" data-act="folcard">▣ Card</button>'))}</div>`;
+   <div style="position:absolute;left:0;right:0;bottom:0;height:88px;background:rgba(7,22,52,.93);border-top:4px solid #f47a2a;color:#fff;display:flex;align-items:center;gap:${all?28:34}px;padding:0 16px 0 24px;box-sizing:border-box">${foot}</div>${btns((FOLS.length>1&&!all?'<button class="sbtn" data-act="folall">All flights</button>':'')+(!all&&l&&!land&&FOLS.length<2?`<button class="sbtn" data-act="foltrip">${fmClose?'Whole trip':'Close up'}</button>`:'')+(all?'<button class="sbtn" data-act="folmap">One flight</button>':'<button class="sbtn" data-act="folcard">▣ Card</button>')+regBtn)}</div>`;
   view.classList.add('passthru')}
-// the plane glides between the positions. While landing it moves 10 times a second, and the map follows
-let fmTick=0;setInterval(()=>{if(!(FOL&&FOL.on)||FOLV==='card'||!FM||fmap.style.display==='none'||alertOn||document.hidden)return;const land=fmLand();if(!land&&++fmTick%10)return;const n=nowMs();
-  for(const id in fmMk){const t=FOLS.find(q=>q.id===id);if(!t)continue;const {P}=fmData(t);if(!P)continue;const m=fmMk[id],o=m.getLatLng(),d=Math.abs(o.lat-P[0])+Math.abs(o.lng-P[1]);m.setLatLng(land&&d<.03?[o.lat+(P[0]-o.lat)*.12,o.lng+(P[1]-o.lng)*.12]:P);
-    if(land&&id===FOL.id&&n-fmUser>20000&&n-fmLandAt>4000){const q=FM.latLngToContainerPoint(m.getLatLng()),off=q.x<150||q.x>874||q.y<140||q.y>470;if(off||n-fmLandAt>(fmDown(FOL)?20000:9000))fmFollow(false)}}
-  if(!land&&FOLV==='map'&&n-fmUser>30000){const {P}=fmData(FOL);if(fmClose&&P)FM.setView(P,FM.getZoom(),{animate:false});else if(fmUser){fmUser=0;fmFit()}}},100);
+// once a second, together with the line behind it. The landing has its own camera (lcFrame)
+setInterval(()=>{if(!(FOL&&FOL.on)||FOLV==='card'||!FM||fmap.style.display==='none'||alertOn||document.hidden||fmLand())return;const n=nowMs();fmDraw();
+  if(FOLV==='map'&&n-fmUser>30000){const {P}=fmData(FOL);if(fmClose&&P)FM.setView(P,FM.getZoom(),{animate:false});else if(fmUser){fmUser=0;fmFit()}}},1000);
 
 /* ---------- start ---------- */
 async function start(){
@@ -1318,10 +1349,10 @@ async function start(){
   poll();setTimeout(teamPoll,1500);setTimeout(watchPoll,3000);keyStatus();
 }
 /* ---------- a followed flight comes over the house: where to stand, where to look, and when ---------- */
-const PW=new FLYOVER.Watch();let paEl=null,paMap=null,paLay=null,paMap2=null,paCor='',paKey='',paDemo=null,paFit=0;
+const PW=new FLYOVER.Watch();let paEl=null,paCam=null,paP=null,paC=null,paV=null,paMap2=null,paCor='',paKey='',paDemo=null,paFit=0;
 const paAge=t=>paDemo?Math.max(0,nowMs()/1000-t.last.t):Math.max(0,t.now-t.last.t+(nowMs()-folAt)/1000);
 const PAO={maxZoom:18,zoomSnap:0,dragging:false,touchZoom:false,doubleClickZoom:false,scrollWheelZoom:false,keyboard:false,preferCanvas:true,fadeAnimation:false};
-function paStop(){if(paEl){paEl.remove();paEl=null;if(paMap){paMap.remove();paMap=null}if(paMap2){paMap2.remove();paMap2=null}paCor='';paKey='';alertOn=false;render(true)}}
+function paStop(){if(paEl){paEl.remove();paEl=null;if(paCam){paCam.remove();paCam=null}paP=paV=paC=null;if(paMap2){paMap2.remove();paMap2=null}paCor='';paKey='';alertOn=false;render(true)}}
 function paTick(){
   if(paDemo&&PW.cur&&PW.cur.end&&nowMs()/1000>PW.cur.end-1)paDemo=null;
   const C=HOME||paDemo?PW.tick(paDemo?[paDemo(nowMs())]:FOLS,home(),nowMs()/1000,paAge):null;
@@ -1329,21 +1360,23 @@ function paTick(){
   if(!paEl){alertOn=true;clearTimeout(timer);paEl=document.createElement('div');paEl.className='passov';
     paEl.innerHTML=`<div class="pamap"></div><div class="pain"><div class="pamap2"></div><div class="paarrow"></div></div><div class="pan">N<br>↑</div><div class="paside"></div><button class="camx pax" aria-label="Close">✕</button>`;scr.appendChild(paEl);
     paEl.querySelector('.pax').onclick=()=>{PW.skip(nowMs()/1000);paDemo=null;if(KIOSK)parent.postMessage('ft:passoff','*');paStop()};
-    paMap=L.map(paEl.querySelector('.pamap'),{zoomControl:false,attributionControl:true,minZoom:4,...PAO}).setView([home().lat,home().lon],11,{animate:false});
-    paMap.attributionControl.setPrefix(false).setPosition('bottomleft');fmTiles(paMap);paLay=L.layerGroup().addTo(paMap)}
-  paDraw(C)}
+    paCam=new CAM.Cam(paEl.querySelector('.pamap'),560,600,fmTiles,1)}
+  paC=C;  paDraw(C)}
+// the big map: it stands still while the plane glides, zooms in a step when the plane has come much closer, and near the house keeps the house in the middle
+function paFrame(){const C=paC;if(!C||!paEl||!paCam)return;const {t,stage:st}=C,h=home(),k=69.1*Math.cos(h.lat*R),n=performance.now(),q=FLYOVER.passOf(t.last,paAge(t),h);
+  const b=q?q.now:C.p.now,v=t.last.gs*1.15078/3600,trk=t.last.trk;if(!paP)paP={e:b.e,n:b.n,trk,ms:n};const dt=Math.min(.5,(n-paP.ms)/1000);paP.ms=n;
+  if(q||st==='past'){const a=1-Math.exp(-dt/1.4);paP.e+=v*Math.sin(paP.trk*R)*dt;paP.n+=v*Math.cos(paP.trk*R)*dt;if(q){paP.e+=(b.e-paP.e)*a;paP.n+=(b.n-paP.n)*a}paP.trk+=(((trk-paP.trk+540)%360)-180)*a}
+  const H=[h.lat,h.lon],P=[h.lat+paP.n/69.1,h.lon+paP.e/k],m=Math.hypot(paP.e,paP.n),mid=st==='look'||st==='past',cam=paCam,box=r=>[[h.lat-r/69.1,h.lon-r/k],[h.lat+r/69.1,h.lon+r/k]];
+  const v0=cam.tick();if(!cam.busy){let go=null,pad=[90,80,90,80],V=paV;
+    if(mid){const r=Math.max(1.2,Math.min(5,m*1.35));if(!V||!V.r||m>V.r*.98&&V.r<5||r<V.r*.55){go=box(r);pad=[0,0,0,0];paV={r}}}
+    else if(!V||V.r||m<V.d*.6||m>V.d*1.25){go=[P,H];paV={d:m}}
+    if(go)cam.go(cam.fit(go,pad,15),!v0)}
+  const V=cam.tick(),x=cam.x;if(!V)return;x.clearRect(0,0,560,600);const X=a=>cam.px(V,a[0],a[1]),far=travel({lat:P[0],lon:P[1]},paP.trk,Math.max(6,m*2.5));
+  if(!C.p0)C.p0=P;if(st!=='past')cvLine(x,[X(P),X([far.lat,far.lon])],'#ff9a4d',4,true);
+  const T=(t.trail||[]).filter(a=>a[2]>=t.last.t-600);cvLine(x,(T.length?T.map(a=>[a[0],a[1]]):[C.p0]).concat([P]).map(X),'#f47a2a',5);cvSpot(x,X(H),'Your house',true);cvPlane(x,X(P),paP.trk,72)}
 function paDraw(C){
   const {t,p,stage:st}=C,h=home(),H=[h.lat,h.lon],close=st!=='far'&&st!=='gone',look=st==='look',now=p.now,face=look?now:p.up,k=69.1*Math.cos(h.lat*R),P=[h.lat+now.n/69.1,h.lon+now.e/k];
-  // the big map stays the whole time and zooms in with the plane. Close by, the house is in the middle, so the way it leaves shows too
-  const rad=Math.max(1.1,now.m*1.12),stp=Math.ceil(Math.log(rad)/Math.log(1.18)),mid=look||st==='past',key=mid?'m'+Math.max(stp,st==='past'?9:0):'f'+Math.floor(Math.log(Math.max(.5,now.m))/Math.log(1.12));
-  if(key!==paKey){paKey=key;if(mid){const r=Math.min(4.6,Math.pow(1.18,Math.max(stp,st==='past'?9:0)));paMap.fitBounds(L.latLngBounds([h.lat-r/69.1,h.lon-r/k],[h.lat+r/69.1,h.lon+r/k]),{padding:[0,0],maxZoom:15,animate:false})}
-    else paMap.fitBounds(L.latLngBounds([P,H]),{paddingTopLeft:[80,90],paddingBottomRight:[80,90],maxZoom:14,animate:false})}
-  paLay.clearLayers();
-  const far=travel({lat:P[0],lon:P[1]},p.trk,140),bk=travel({lat:P[0],lon:P[1]},p.trk+180,Math.min(40,Math.max(0,C.p0?miles(C.p0,{lat:P[0],lon:P[1]}):0))),ln=(A,o)=>L.polyline(A,{interactive:false,...o}).addTo(paLay);if(!C.p0)C.p0={lat:P[0],lon:P[1]};
-  ln([[bk.lat,bk.lon],P],{color:'#04102a',weight:9,opacity:.55});ln([[bk.lat,bk.lon],P],{color:'#f47a2a',weight:5});if(st!=='past')ln([P,[far.lat,far.lon]],{color:'#ff9a4d',weight:4,dashArray:'1 11',lineCap:'round'});
-  const ic=(pos,html,z)=>L.marker(pos,{interactive:false,keyboard:false,zIndexOffset:z,icon:L.divIcon({className:'pm',iconSize:[0,0],html})}).addTo(paLay),dot=q=>`<div style="position:absolute;left:-${q/2}px;top:-${q/2}px;width:${q}px;height:${q}px;box-sizing:border-box;border:${q*.23}px solid #fff;background:#f47a2a;border-radius:50%;box-shadow:0 1px 6px #000"></div>`;
-  ic(P,`<div style="position:absolute;left:-36px;top:-36px;filter:drop-shadow(0 3px 4px #000)">${arrowSvg(p.trk,'#fff',72)}</div>`,900);
-  ic(H,dot(26)+`<div style="position:absolute;top:18px;left:0;transform:translateX(-50%);background:#071634;color:#fff;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">Your house</div>`,500);
+  const dot=q=>`<div style="position:absolute;left:-${q/2}px;top:-${q/2}px;width:${q}px;height:${q}px;box-sizing:border-box;border:${q*.23}px solid #fff;background:#f47a2a;border-radius:50%;box-shadow:0 1px 6px #000"></div>`;
   // the small picture: his own street, and the arrow. It sits in the corner on the other side of the house from the plane's line
   const box=paEl.querySelector('.pain'),inn=close&&st!=='past';box.style.display=inn?'block':'none';
   if(inn){if(!paCor){const u=[Math.sin(p.c.b*R),-Math.cos(p.c.b*R)],q=[['br',1,1],['bl',-1,1],['tr',1,-1],['tl',-1,-1]].map(([n,x,y])=>[n,-(x*u[0]+y*u[1])+(y>0?.02:0)]).sort((a,b)=>b[1]-a[1]);paCor=q[0][0]}box.className='pain '+paCor;
@@ -1363,7 +1396,7 @@ function paDraw(C){
   paEl.querySelector('.paside').innerHTML=`<div class="pahead">${head}</div><div class="paname">${esc(nm)}${num&&num!==nm?` <span>${esc(num)}</span>`:''}</div>${body}`;
 }
 setInterval(paTick,500);
-window.__ft={passDemo(m0){PW.skip(0);PW.done={};paStop();paDemo=FLYOVER.demo(home(),m0)},go(m,skin){paDemo=null;PW.skip(0);paStop();scr.querySelectorAll('.alertov,.camov').forEach(x=>x.remove());alertOn=false;camOn=false;logFor=null;clearTimeout(alertTimer);lastTouch=nowMs();forceBroadcast=false;pinned=null;alertBack=null;showSet=false;picking=false;sel=null;S.mode=m;if(skin){S.skin=skin;if(MAP)clearMarkers()}saveCfg();render();if(m==='map')fitHome();poll()},S,PL,ingest,facts,render,afterData,testAlert,testCam,testWatch,testTeam,openLog,teamPoll,TEAM,get sel(){return sel},set sel(v){sel=v},setHome,activeRunways,get MAP(){return MAP},get view(){return view}};
+window.__ft={get LC(){return LC},passDemo(m0){PW.skip(0);PW.done={};paStop();paDemo=FLYOVER.demo(home(),m0)},folHide(){folHide();render();if(S.mode==='map')fitHome();poll()},go(m,skin){folHide();paDemo=null;PW.skip(0);paStop();scr.querySelectorAll('.alertov,.camov').forEach(x=>x.remove());alertOn=false;camOn=false;logFor=null;clearTimeout(alertTimer);lastTouch=nowMs();forceBroadcast=false;pinned=null;alertBack=null;showSet=false;picking=false;sel=null;S.mode=m;if(skin){S.skin=skin;if(MAP)clearMarkers()}saveCfg();render();if(m==='map')fitHome();poll()},S,PL,ingest,facts,render,afterData,testAlert,testCam,testWatch,testTeam,openLog,teamPoll,TEAM,get sel(){return sel},set sel(v){sel=v},setHome,activeRunways,get MAP(){return MAP},get view(){return view}};
 start();
 })();
 

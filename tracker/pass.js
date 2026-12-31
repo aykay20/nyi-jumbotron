@@ -4,7 +4,7 @@ const R=Math.PI/180,FT=5280;
 const ang=(m,alt)=>Math.atan2(Math.max(0,alt),Math.max(1,m*FT))/R, brg=(e,n)=>(Math.atan2(e,n)/R+360)%360;
 // l = last position, age = how old it is in seconds, H = the house. Where it is now, and where it will be closest if it keeps flying like this
 function passOf(l,age,H,keep){
-  if(!l||l.ground||!H||!(l.gs>60)||age>75)return null;
+  if(!l||l.ground||!H||!(l.gs>60)||age>30)return null;
   const k=69.1*Math.cos(H.lat*R),v=l.gs*1.15078/3600,ve=v*Math.sin(l.trk*R),vn=v*Math.cos(l.trk*R),e=(l.lon-H.lon)*k+ve*age,n=(l.lat-H.lat)*69.1+vn*age;
   if(Math.hypot(e,n)>90)return null;
   const h=s=>Math.max(0,Math.min(45000,l.alt+(l.vr||0)/60*Math.max(-240,Math.min(150,age+s)))),at=s=>{const x=e+ve*s,y=n+vn*s,m=Math.hypot(x,y),a=h(s);return{s,m,b:brg(x,y),alt:a,a:ang(m,a),e:x,n:y}};

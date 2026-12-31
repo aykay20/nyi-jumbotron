@@ -41,7 +41,7 @@ const ROLL=`<div class="roll" id="r"><div style="height:600px"></div>
  ${sec('CREATED BY','AK')}${sec('CONCEPT & DESIGN','AK')}${sec('GRAPHICS DIRECTION','AK','every goal screen, win screen and intro picked frame by frame')}
  ${sec('HARDWARE BUILD','AK','Raspberry Pi 4 · 7" touchscreen · LED goal lights')}${sec('3D-PRINTED CASE','AK','Bambu Lab A1 Mini')}
  ${sec('FLIGHT TRACKER','AK')}${sec('CHIEF TESTER','AK','and the one who said "that\'s not good enough" every time')}
- <h2>DATA</h2><small style="font-size:17px">NHL · adsb.fi · The OpenSky Network, opensky-network.org · adsbdb.com · Virtual Radar Server standing data · Planespotters.net · OurAirports · GeoNames · USGS · EOX · OpenStreetMap</small>
+ <h2>DATA</h2><small style="font-size:17px">NHL · adsb.fi · adsb.lol (Open Database License) · The OpenSky Network, opensky-network.org · adsbdb.com · Virtual Radar Server standing data · Planespotters.net · OurAirports · GeoNames · USGS · EOX · OpenStreetMap</small>
  <h1 style="margin-top:70px;font-size:54px">LET'S GO ISLANDERS</h1><div style="height:600px"></div></div>
  <div class="fade" style="top:0;background:linear-gradient(#01050f,transparent)"></div><div class="fade" style="bottom:0;background:linear-gradient(transparent,#01050f)"></div>`;
 fetch('/info').then(r=>r.json()).then(j=>{const e=document.getElementById('ver');if(e&&j.version)e.textContent=j.version}).catch(()=>{});

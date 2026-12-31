@@ -160,7 +160,8 @@ ADSBDB = os.environ.get('JUMBO_ADSBDB', 'https://api.adsbdb.com/v0/')
 LOGO_CDN = os.environ.get('JUMBO_LOGOS', 'https://cdn.jsdelivr.net/npm/soaring-symbols@0.6.6/dist/airlines/')
 PHOTO_HOSTS = tuple(os.environ.get('JUMBO_PHOTO_HOSTS', 'airport-data.com').split(','))
 LOGO_DIR = os.path.join(HERE, 'tracker_cache', 'logos')
-AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0, 'geo_next': 0.0, 'geo_pause': 0.0, 'sky_next': 0.0, 'sky_pause': 0.0, 'vrs_next': 0.0, 'vrs_pause': 0.0}
+AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0, 'geo_next': 0.0, 'geo_pause': 0.0, 'sky_next': 0.0, 'sky_pause': 0.0, 'vrs_next': 0.0, 'vrs_pause': 0.0, 'lol_next': 0.0, 'lol_pause': 0.0}
+ADSBLOL = os.environ.get('JUMBO_ADSBLOL', 'https://api.adsb.lol/')   # only asked when adsb.fi does not answer (Open Database License)
 # Plane photos: Planespotters.net public photo API (photographer named on screen, photo links to its page, picture loaded straight from Planespotters by the screen)
 PLANESPOTTERS = os.environ.get('JUMBO_PS', 'https://api.planespotters.net/pub/photos/hex/')
 PS_AGENT = 'KannerKreationsJumbotron/5 (home flight display; +https://api.github.com/repositories/1501117726)'
@@ -176,10 +177,13 @@ def _air_get(url, kind, gap, agent=None):
     if wait: time.sleep(wait)
     req = urllib.request.Request(url, headers={'User-Agent': agent or 'KannerKreationsJumbotron/4 (home flight tracker)'})
     try:
-        with urllib.request.urlopen(req, timeout=12) as r: return r.status, r.read()
+        with urllib.request.urlopen(req, timeout=6 if kind in ('fi', 'lol') else 12) as r: out = r.status, r.read()
+        AIR[kind + '_no'] = 0
+        return out
     except urllib.error.HTTPError as e:
         if e.code == 429:
-            with AIR_LOCK: AIR[kind + '_pause'] = time.time() + 120
+            with AIR_LOCK:   # a short rest first, longer only when it keeps saying no
+                AIR[kind + '_no'] = AIR.get(kind + '_no', 0) + 1; AIR[kind + '_pause'] = time.time() + min(120, 6 * 2 ** AIR[kind + '_no'])
         return e.code, e.read() or b''
 
 # every plane the plane screens see is remembered for 3 hours, so a flight followed later already has its path
@@ -211,7 +215,7 @@ def air_near(q):
         hit = CACHE.get(url)
         if hit and time.time() - hit[0] < 4: return hit[1]
     try:
-        code, body = _air_get(url, 'fi', 1.1)
+        code, body = _air_get(url, 'fi', 1.3)
     except Exception:
         if hit: return hit[1]
         raise
@@ -1126,6 +1130,22 @@ def pick_route(hx, cs, L, gnd=None):
         a = min(_airports(), key=lambda a: abs(a[2] - gnd[0]) + abs(a[3] - gnd[1]), default=None)
         if a and _mi(a[2], a[3], gnd[0], gnd[1]) < 8: out['from'] = {'code': a[0] or a[1], 'city': a[4], 'lat': a[2], 'lon': a[3]}
     return out
+def one_plane(hexid):
+    """The newest position of one plane. When adsb.fi is busy, or has only an old position, a second free source is asked."""
+    ac = None; err = None
+    try:
+        c, b = _air_get(ADSBFI + 'v2/hex/' + hexid, 'fi', 1.3)
+        if c == 200: ac = next((a for a in _ac_list(b) if a.get('lat') is not None), None)
+        else: err = ValueError('adsb.fi answered %s' % c)
+    except Exception as e: err = e
+    if err or (ac and (ac.get('seen_pos') or 0) > 15):
+        try:
+            c, b = _air_get(ADSBLOL + 'v2/hex/' + hexid, 'lol', 3.0)
+            a2 = next((a for a in _ac_list(b) if a.get('lat') is not None), None) if c == 200 else None
+            if a2 and (not ac or (a2.get('seen_pos') or 0) < (ac.get('seen_pos') or 0)): ac = a2
+        except Exception: pass
+    if err and not ac: raise err
+    return ac
 def _landed(T, now):
     if T.get('state') != 'landed':
         d = (T.get('route') or {}).get('to') or {}; _event(T, 'Landed in ' + (d.get('city') or d.get('code') or ''))
@@ -1142,12 +1162,11 @@ def track_poll_once(T):
     ac = None
     try:
         if hexid:
-            c, b = _air_get(ADSBFI + 'v2/hex/' + hexid, 'fi', 1.0)
-            if c == 200: ac = next((a for a in _ac_list(b) if a.get('lat') is not None), None)
+            ac = one_plane(hexid)
         if not ac:
             hits = []; many = not cs and codes[-1][:3] in PARTNERS and len(codes) > 1
             for code in ([cs] if cs else codes):
-                c, b = _air_get(ADSBFI + 'v2/callsign/' + code, 'fi', 1.0)
+                c, b = _air_get(ADSBFI + 'v2/callsign/' + code, 'fi', 1.3)
                 if c == 200:
                     a = next((a for a in _ac_list(b) if a.get('lat') is not None and a.get('lon') is not None), None)
                     if a:
@@ -1173,8 +1192,11 @@ def track_poll_once(T):
             last = {'lat': ac['lat'], 'lon': ac['lon'], 'alt': alt, 'gs': ac.get('gs') or 0, 'trk': ac.get('track') or 0, 'vr': ac.get('baro_rate') or ac.get('geom_rate') or 0,
                     'ground': ground, 'type': ac.get('t') or '', 'reg': ac.get('r') or '', 't': now - (ac.get('seen_pos') or 0)}
             prev = T.get('last'); T['last'] = last; T['seen'] = now
+            tl = T.setdefault('trail', [])   # every real position of the last minutes: the screen moves the plane only along these
+            if not tl or (last['t'] - tl[-1][2] > 1 and (abs(last['lat'] - tl[-1][0]) + abs(last['lon'] - tl[-1][1]) > 2e-5 or last['t'] - tl[-1][2] > 20)): tl.append([round(last['lat'], 5), round(last['lon'], 5), round(last['t'], 1), round(last['trk'], 1)])
+            while len(tl) > 120 or (len(tl) > 3 and tl[-1][2] - tl[0][2] > 900): tl.pop(0)
             pt = T.setdefault('path', [])   # where it has been, for the line on the map
-            if not ground and (not pt or _mi(pt[-1][0], pt[-1][1], last['lat'], last['lon']) > 2): pt.append([round(last['lat'], 3), round(last['lon'], 3), round(last['t'])])
+            if not ground and (not pt or _mi(pt[-1][0], pt[-1][1], last['lat'], last['lon']) > (.5 if last['alt'] < 10000 else 2)): pt.append([round(last['lat'], 3), round(last['lon'], 3), round(last['t'])])
             if len(pt) > 600: del pt[1:-1:2]
             if first: _event(T, 'Found the plane' + (' at the gate' if ground else ''))
             if prev and prev.get('ground') and not ground and last['alt'] > 300: _event(T, 'Took off')
@@ -1209,8 +1231,8 @@ def track_poll_once(T):
             need_route = not T.get('rv') or (not T.get('route') and now - T['rv'] > 60) or (not fits and not T.get('sure') and now - T['rv'] > 300)
             if need_route: T['rv'] = now
         hx, csx = T.get('hex'), T.get('cs')
-        # stop following: 45 minutes after landing, or 20 hours after it was set
-        if (T.get('landed_at') and now - T['landed_at'] > 2700) or now - T.get('when', T.get('set', now)) > 20 * 3600 or (T.get('when') and not T.get('hex') and now > T['when'] + 8 * 3600):
+        # stop following: 15 minutes after landing (the screen lets go of it after a minute and a half), or 20 hours after it was set
+        if (T.get('landed_at') and now - T['landed_at'] > 900) or now - T.get('when', T.get('set', now)) > 20 * 3600 or (T.get('when') and not T.get('hex') and now > T['when'] + 8 * 3600):
             T.clear(); TRACKS[:] = [t for t in TRACKS if t]
         track_save()
     if need_route:
@@ -1226,7 +1248,7 @@ def track_poll_once(T):
         except Exception:
             pass
 def one_state(T, lite=False):
-    with TRACK_LOCK: t = json.loads(json.dumps({k: v for k, v in T.items() if not (lite and k == 'path')}))
+    with TRACK_LOCK: t = json.loads(json.dumps({k: v for k, v in T.items() if not (lite and k in ('path', 'trail'))}))
     if not t.get('q'): return None
     t['on'] = True; L = t.get('last'); r = t.get('route') or {}
     if L and r.get('from') and r.get('to') and r['from'].get('lat') is not None and r['to'].get('lat') is not None:
@@ -1715,6 +1737,7 @@ input[type=text],input[type=password]{font-size:18px;padding:10px 12px;border-ra
 .o{white-space:pre-wrap;user-select:text;overflow-wrap:anywhere;margin:8px 0}.o:empty{display:none}.hint{color:#b9c8e6;font-size:16px}
 .row,.snd{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid #1c437f}.snd:first-child{border-top:0;padding-top:0}.lab{flex:1 1 210px}.lab span{display:block;color:#b9c8e6;font-size:15px}.lab i{font-style:normal;color:#fff}
 .cdn input{text-transform:none}input[type=date]{font-size:18px;padding:10px 12px;border-radius:8px;border:0;margin:4px 8px 12px 0}.sw button{display:flex;align-items:center;gap:8px}.sw i{width:20px;height:20px;border-radius:5px;box-shadow:0 0 0 2px #fff}.seg{display:flex;flex-wrap:wrap;gap:4px}.seg button{margin:0;background:#123c78}.seg button.on{background:#f47a2a;color:#1a0c02}.tabs{display:flex;gap:6px;margin:6px 0 16px;flex-wrap:wrap}.tabs button{margin:0;background:#0a2857}.tabs button.on{background:#fff;color:#021a42}
+.cdu{display:grid;gap:6px;margin:4px 0 14px;max-width:620px}.cdu button{margin:0;background:#123c78;text-align:left;display:block;padding:10px 14px}.cdu button b{display:block;font-size:18px}.cdu button span{display:block;font-weight:400;font-size:14px;opacity:.8;margin-top:2px}.cdu button.on{background:#f47a2a;color:#1a0c02}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}.chips button{margin:0;background:#123c78;min-width:52px}.chips button.on{background:#f47a2a;color:#1a0c02}.chips button:disabled{opacity:.5;cursor:default}input[type=time]{font-size:18px;padding:10px 12px;border-radius:8px;border:0;margin:4px 8px 12px 0}.cap{font-weight:700;margin:6px 0 2px}details{border-top:1px solid #1c437f;padding:10px 0}summary{cursor:pointer;font-weight:700;padding:6px 0}[data-p]{display:none}[data-p].on{display:block}
 @media(max-width:800px){#top{position:sticky;width:auto;bottom:auto;padding:10px 10px 6px;z-index:5}#top h1{display:inline;font-size:18px;margin:0 8px 0 4px}#st{display:inline;margin:0}nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:8px}nav button{margin:0;text-align:center;font-size:14px;padding:8px 2px;min-height:42px;background:#0a2857}main{margin:0;padding:18px 14px}h2{font-size:24px}.card{padding:16px 14px}}</style></head><body>
 <div id=top><h1>Jumbotron controls</h1><span id=st>Version __V__</span><nav><button data-s=screen onclick="go('screen')">Screen</button><button data-s=tour onclick="go('tour')">The Showroom</button><button data-s=test onclick="go('test')">Test</button><button data-s=lights onclick="go('lights')">Lights</button><button data-s=sound onclick="go('sound')">Sound</button><button data-s=sched onclick="go('sched')">Schedule</button><button data-s=count onclick="go('count')">Countdowns</button><button data-s=shabbos onclick="go('shabbos')">Shabbos</button><button data-s=planes onclick="go('planes')">Planes</button><button data-s=weather onclick="go('weather')">Weather</button><button data-s=diag onclick="go('diag')">Diagnostics</button><button data-s=update onclick="go('update')">Updates</button></nav></div>
@@ -1807,9 +1830,17 @@ async function shab(k){try{const r=await fetch('/shabbos'+(k?'/'+k:''),k?{method
 const cdE=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),CDU=['months','days','hours','minutes','seconds'],CDC=[['blue','Blue','#1040b8'],['navy','Navy','#0d1b3e'],['purple','Purple','#4a1fa8'],['green','Green','#0b6b45'],['teal','Teal','#0a6478'],['red','Red','#a81424'],['orange','Orange','#c8500a'],['black','Black','#101114']],CDW=[['turns','Takes turns'],['all','All the time'],['hand','Only when I press Show']],cdCap=t=>t[0].toUpperCase()+t.slice(1);
 const cdNew=()=>({id:'',name:'',date:'',time:'',units:['days','hours','minutes','seconds'],color:'blue',when:'turns',lights:true});let CDL=null,CDF=cdNew();
 function cdKeep(){for(const k of['name','date','time']){const e=$('cd_'+k);if(e)CDF[k]=e.value;}}
-function cdSet(k,v){cdKeep();if(k==='units'){CDF.units=CDU.filter(u=>CDF.units.includes(u)!==(u===v));}else CDF[k]=v;cdForm();}
+function cdSet(k,v){cdKeep();CDF[k]=v;cdForm();}
+const CDP=[['days','hours','minutes','seconds'],['hours','minutes','seconds'],['minutes','seconds'],['seconds'],['days','hours'],['days'],['hours'],['months','days'],['months','days','hours','minutes','seconds']];
+// the numbers it will show for this day, counted from now
+function cdSay(U,d,t){const ny=new Date(new Date().toLocaleString('en-US',{timeZone:'America/New_York'})),day=!U.some(u=>/hours|minutes|seconds/.test(u));let a=day?new Date(ny.getFullYear(),ny.getMonth(),ny.getDate()):ny,z=d?new Date(d+'T'+(!day&&t||'00:00')):new Date(+a+7*864e5+(day?0:5*36e5+12*6e4));if(z<a)return '';const o=[];
+ if(U.includes('months')){const add=k=>{const q=new Date(a);q.setDate(1);q.setMonth(q.getMonth()+k);q.setDate(Math.min(a.getDate(),new Date(q.getFullYear(),q.getMonth()+1,0).getDate()));return q;};let n=0;while(add(n+1)<=z)n++;o.push([n,'months']);a=add(n);}
+ let r=Math.round((z-a)/1000);for(const [u,k] of [['days',86400],['hours',3600],['minutes',60],['seconds',1]])if(U.includes(u)){const n=u==='days'&&day?Math.round(r/k):Math.floor(r/k);o.push([n,u]);r-=n*k;}
+ while(o.length>1&&!o[0][0])o.shift();return o.map(([n,u])=>n.toLocaleString('en-US')+' '+(n===1?u.slice(0,-1):u)).join(' · ');}
+function cdPickU(i){cdKeep();CDF.units=[...cdOpts()[i]];cdForm();}
+function cdOpts(){const k=CDF.units.join();return CDP.some(u=>u.join()===k)?CDP:[CDF.units,...CDP];}
 function cdForm(){const c=CDF,seg=(k,L)=>L.map(([v,n])=>`<button class="${c[k]===v?'on':''}" onclick="cdSet('${k}',${typeof v==='string'?`'${v}'`:v})">${n}</button>`).join('');
- $('cdf').innerHTML=`<h3>${c.id?'Change '+cdE((CDL.find(q=>q.id===c.id)||c).name):'New countdown'}</h3><div class=cdn><div class=cap>What is it for?</div><input type=text id=cd_name maxlength=24 size=24 placeholder="Opening Day" value="${cdE(c.name)}"></div><div class=cap>What day, and what time?</div><input type=date id=cd_date value="${cdE(c.date)}" aria-label="Day"><input type=time id=cd_time value="${cdE(c.time)}" aria-label="Time"><p>Leave the time empty if only the day matters.</p><div class=cap>Count in</div><div class=chips>${CDU.map(u=>`<button class="${c.units.includes(u)?'on':''}" onclick="cdSet('units','${u}')">${cdCap(u)}</button>`).join('')}</div><div class=cap>Color</div><div class="chips sw">${CDC.map(([k,n,h])=>`<button class="${c.color===k?'on':''}" onclick="cdSet('color','${k}')"><i style="background:${h}"></i>${n}</button>`).join('')}</div><div class=cap>When to show it</div><div class=chips>${seg('when',CDW)}</div><p>${{turns:'For 1 minute, every 10 minutes, when there is no game.',all:'Whenever there is no game. You can still open the planes, the weather or the Kosel on the jumbotron.',hand:'It never comes up by itself.'}[c.when]}</p>${c.time?`<div class=cap>Lights when it gets to zero</div><div class=chips>${seg('lights',[[true,'On'],[false,'Off']])}</div>`:''}<button class=p onclick="cdSave()">Save</button>${c.id?'<button class=stop onclick="cdStop()">Cancel</button>':''}<div class=o id=cdo style="color:#ffc0a0"></div>`;}
+ $('cdf').innerHTML=`<h3>${c.id?'Change '+cdE((CDL.find(q=>q.id===c.id)||c).name):'New countdown'}</h3><div class=cdn><div class=cap>What is it for?</div><input type=text id=cd_name maxlength=24 size=24 placeholder="Opening Day" value="${cdE(c.name)}"></div><div class=cap>What day, and what time?</div><input type=date id=cd_date value="${cdE(c.date)}" aria-label="Day" onchange="cdKeep();cdForm()"><input type=time id=cd_time value="${cdE(c.time)}" aria-label="Time" onchange="cdKeep();cdForm()"><p>Leave the time empty if only the day matters.</p><div class=cap>How should it count? Pick one.</div><div class=cdu>${cdOpts().map((u,i)=>`<button class="${u.join()===c.units.join()?'on':''}" onclick="cdPickU(${i})"><b>${cdSay(u,c.date,c.time)||u.map(cdCap).join(', ')}</b><span>${u.length===1?'Only '+u[0]:u.map(cdCap).join(', ')}</span></button>`).join('')}</div><div class=cap>Color</div><div class="chips sw">${CDC.map(([k,n,h])=>`<button class="${c.color===k?'on':''}" onclick="cdSet('color','${k}')"><i style="background:${h}"></i>${n}</button>`).join('')}</div><div class=cap>When to show it</div><div class=chips>${seg('when',CDW)}</div><p>${{turns:'For 1 minute, every 10 minutes, when there is no game.',all:'Whenever there is no game. You can still open the planes, the weather or the Kosel on the jumbotron.',hand:'It never comes up by itself.'}[c.when]}</p>${c.time?`<div class=cap>Lights when it gets to zero</div><div class=chips>${seg('lights',[[true,'On'],[false,'Off']])}</div>`:''}<button class=p onclick="cdSave()">Save</button>${c.id?'<button class=stop onclick="cdStop()">Cancel</button>':''}<div class=o id=cdo style="color:#ffc0a0"></div>`;}
 function cdStop(){CDF=cdNew();cdForm();}
 function cdList(){const now=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});$('cdl').innerHTML=CDL.length?'<div class=card><h3>Your countdowns</h3>'+CDL.map(c=>{const d=new Date(c.date+'T12:00:00'),dt=d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}),tm=c.time?', '+new Date('2020-01-01T'+c.time).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}):'',old=c.date<now;return `<div class=row><div class=lab><b>${cdE(c.name)}</b><span>${dt}${tm}</span><span>${old?'Finished. It does not show anymore.':CDW.find(w=>w[0]===c.when)[1]}</span></div><div>${old?'':`<button class=p onclick="cmd('cd_${c.id}')">Show now</button>`}<button onclick="cdEdit('${c.id}')">Change</button><button class=stop onclick="cdDel('${c.id}')">Delete</button></div></div>`;}).join('')+`<p class=hint style="margin-top:12px">After Show now, this puts the screen back the way it was. <button onclick="cmd('normal')">Back to normal</button></p></div>`:'';}
 async function cdPut(L){let r;try{r=await fetch('/countdowns/set',{method:'POST',body:JSON.stringify({list:L})});}catch(e){return 'No answer from the jumbotron. Not saved.';}if(!r.ok)return (await r.text())||'Not saved.';CDL=(await r.json()).list;cdList();return '';}
@@ -2268,7 +2299,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             return self.send_bytes(json.dumps(shabbos()), 'application/json')
         if path.startswith('/cmd/'):
             c = path[5:]
-            if c not in ('normal', 'planeside', 'missed', 'wx_first', 'check', 'test', 'stop', 'win', 'credits', 'kosel', 'planes', 'weather', 'wxtest', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_hype', 'snd_penalty', 'snd_penalty_opp', 'snd_fight', 'reload') and not re.fullmatch(r'team_[A-Z]{3}|wx_[a-z0-9]{2,8}|wv_[a-z]{3,8}|cd_[a-z0-9]{1,14}', c): return self.send_bytes('no', 'text/plain', 404)
+            if c not in ('normal', 'flyover', 'planeside', 'missed', 'wx_first', 'check', 'test', 'stop', 'win', 'credits', 'kosel', 'planes', 'weather', 'wxtest', 'night_on', 'night_off', 'snd_horn', 'snd_opp', 'snd_period', 'snd_song', 'snd_hype', 'snd_penalty', 'snd_penalty_opp', 'snd_fight', 'reload') and not re.fullmatch(r'team_[A-Z]{3}|wx_[a-z0-9]{2,8}|wv_[a-z]{3,8}|cd_[a-z0-9]{1,14}', c): return self.send_bytes('no', 'text/plain', 404)
             CMD['id'] += 1; CMD['cmd'] = c
             return self.send_bytes('ok', 'text/plain')
         if path != '/update': return self.send_bytes('no', 'text/plain', 404)
