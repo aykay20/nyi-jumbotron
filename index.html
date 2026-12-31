@@ -1814,15 +1814,16 @@ let coverAt=0,cover=false,drewAt=0;function covered(now){if(now>coverAt){coverAt
 function frame(){const now=performance.now()/1000;if(covered(now)&&now-drewAt<.1){requestAnimationFrame(frame);return;}drewAt=now;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
  try{
   if(WX){requestAnimationFrame(frame);return;}
-  idlePoll();if(friTick()){requestAnimationFrame(frame);return;}
-  const sc=schedTick(now),done=(l,q)=>{wth(q||'');led(l);requestAnimationFrame(frame);};if(sc===true)return done('planes');
+  idlePoll();if(flwHold()){if(FP)friEnd();missOff();if(KO)koGone();CDON='';SC1=null;SCKO=false;wth('');flwBar(0);if(ftTick()){led('planes');requestAnimationFrame(frame);return;}}
+  if(friTick()){flwBar(0);requestAnimationFrame(frame);return;}
+  const sc=schedTick(now),done=(l,q)=>{flwBar(0);wth(q||'');led(l);requestAnimationFrame(frame);};if(sc===true)return done('planes');
   if(typeof sc==='string'&&sc.startsWith('wx:')){missOff();return done('planes',sc.slice(3));}
   const sn=snowTick();if(sn){missOff();if(KO)koGone();if(FT)FT.style.display='none';return done('snow',sn);}
   if(sc!=='planes'&&!KO_AT&&missTick(now)){if(FT)FT.style.display='none';return done('planes');}else missOff();
   if(sc!=='planes'&&!SCKO){const cd=cdPick();if(cd){missOff();if(KO)koGone();if(FT)FT.style.display='none';cdDraw(cd,now);return done('planes');}}CDON='';
   if(sc!=='planes'&&koTick())return done('sky');
   if(sc!=='planes'&&!SCKO&&wthWanted()){if(FT)FT.style.display='none';return done('planes','all');}
-  wth('');if(ftTick()){led('planes');requestAnimationFrame(frame);return;}if(LEDFX==='snow'||LEDFX==='planes'||LEDFX==='sky')led('idle');
+  wth('');if(ftTick()){flwBar(0);led('planes');requestAnimationFrame(frame);return;}flwBar(1);if(LEDFX==='snow'||LEDFX==='planes'||LEDFX==='sky')led('idle');
   // the goal videos and 3D replays wait until the end-of-period song is finished; anything else may go ahead of them
   if(!S.scene&&S.queue.length&&!(PEND&&['clip','viz'].includes(S.queue[0].name))){S.scene=S.queue.shift();S.sceneT0=now;try{S.scene.onStart&&S.scene.onStart();}catch(e){}}
   if(!S.scene||S.scene.name!=='clip')hideFrame();
@@ -1860,11 +1861,24 @@ function faShow(big,small){let el=document.getElementById('falert');if(!el){el=d
   el.addEventListener('click',e=>{e.stopPropagation();faClear();});document.body.appendChild(el);}
  el.innerHTML=`<div style="font:900 46px 'Barlow Condensed',BS,sans-serif;letter-spacing:1px">✈ ${big}</div><div style="font:800 22px 'Barlow Condensed',BS,sans-serif;opacity:.85">${small} · TAP ANYWHERE ON THIS BAR TO CLEAR</div>`;}
 function faClear(){if(!FALERT)return;FASEEN=FALERT.t;try{localStorage.setItem('jt.fa.seen',String(FASEEN))}catch(e){}FALERT=null;clearInterval(FAT);FAT=null;const el=document.getElementById('falert');el&&el.remove();LEDFX='';led(S.mode==='live'?'live':'idle');}
-async function faPoll(){try{const t=await (await fetch('/track/state',{cache:'no-store'})).json();
+// ---- while a flight is followed: the plane screen stays, and nothing comes up by itself over it. Hockey still takes the screen, with the flight in a thin line under it.
+// Something he opens by hand still opens. On Shabbos and Yom Tov everything goes on as usual
+let FLW=null,FLWS=0,flwEl=null,flwTxt='';try{FLWS=+localStorage.getItem('jt.flw')||0;}catch(e){}
+function flwNew(t){FLW=t&&t.on?t:null;if(!FLW||FLW.set===FLWS)return;FLWS=FLW.set;try{localStorage.setItem('jt.flw',FLWS);}catch(e){}   // just started following: go to it, whatever was open
+ if(holyNow())return;cdHand('');if(KO_AT)koClose();WTH_AT=0;wthSave();WPL=0;if(FT_OFF>Date.now()&&!S.scene&&!S.queue.length)FT_OFF=0;}
+function flwHold(){shbTick();if(!FLW||holyNow()||KO_AT||WTH_AT||CDH.id||!ftWanted())return false;const n=Date.now()/1000;
+ return FLW.state==='landed'?n-(FLW.landed_at||0)<600:FLW.state==='air'||FLW.state==='lost'||n-FLW.set<1800;}   // before takeoff: for the first half hour
+function flwBar(on){on=on&&FLW&&FLW.last&&!TEST&&!(FLW.state==='landed'&&Date.now()/1000-(FLW.landed_at||0)>600);if(!on){if(flwEl){flwEl.remove();flwEl=null;flwTxt='';c.style.height='';c.style.objectFit='';}return;}
+ if(!flwEl){flwEl=document.createElement('div');flwEl.style.cssText="position:fixed;left:0;right:0;bottom:0;height:5.6vh;z-index:4;background:#071634;color:#fff;font:700 3.5vh/5.1vh 'Barlow Condensed',BS,sans-serif;white-space:nowrap;overflow:hidden;box-sizing:border-box";document.body.appendChild(flwEl);c.style.height='94.4vh';c.style.objectFit='fill';}
+ const t=FLW,l=t.last,r=t.route||{},nm=a=>a&&(a.city||a.code)||'',br={DAL:'DL',AAL:'AA',UAL:'UA',ASA:'AS',ACA:'AC'}[t.brand],raw=br?br+(t.cs||'').slice(3):(r.num||t.q||''),num=/^[A-Z0-9]{2}\d/.test(raw)&&!/^[A-Z]{3}/.test(raw)?raw.slice(0,2)+' '+raw.slice(2).trim():raw,e=q=>String(q).replace(/[<>&]/g,''),hh=q=>new Date(q*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+ const mid=t.state==='landed'?'Landed'+(r.to?' in '+nm(r.to):''):t.state==='lost'?'Last seen '+hh(t.seen):l.ground?'On the ground':(t.where||'In the air'),cell=(q,c)=>`<span style="margin-left:2.6vw${c?';color:'+c:''}">${e(q)}</span>`;
+ const h=`<div style="height:.5vh;background:#1d3a75"><div style="height:100%;width:${Math.max(0,Math.min(100,t.prog||0))}%;background:#f47a2a"></div></div><div style="display:flex;padding:0 1.6vw"><b style="color:#f47a2a">✈ ${e(num)}</b>${r.from&&r.to?cell(nm(r.from)+' to '+nm(r.to)):''}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;margin-left:2.6vw;color:#b9c6e4">${e(mid)}</span>${l.ground||t.state==='lost'?'':cell(Math.round(l.alt/100)*100>999?(Math.round(l.alt/100)*100).toLocaleString()+' ft':Math.round(l.alt)+' ft')}${t.eta&&t.state==='air'?cell('Lands '+hh(t.eta)):''}</div>`;
+ if(h!==flwTxt){flwTxt=h;flwEl.innerHTML=h;}}
+async function faPoll(){try{const t=await (await fetch('/track/state',{cache:'no-store'})).json();flwNew(t);
   const ev=(t&&t.events||[]).filter(e=>e.t>FASEEN&&/^(Took off|Landed)/.test(e.txt)).pop();
   if(ev&&(!FALERT||ev.t>FALERT.t)){const nm=(t.route&&t.route.num)||t.q||'YOUR FLIGHT',hh=new Date(ev.t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
    FALERT={t:ev.t};faShow((nm+' '+ev.txt).toUpperCase(),'AT '+hh.toUpperCase());const ring=()=>{faChime();fetch('/led?fx='+(/^Landed/.test(ev.txt)?'runway':'alert')).catch(()=>{});};ring();clearInterval(FAT);FAT=setInterval(ring,120000);}
- }catch(e){}setTimeout(faPoll,15000);}
+ }catch(e){}setTimeout(faPoll,FLW?10000:5000);}
 if(!DEMO)setTimeout(faPoll,5000);
 
 
