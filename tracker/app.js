@@ -339,6 +339,9 @@ function usgsKind(k){if(ESRI_ON&&MAP){if(k==='roads'){if(!esriLabels)esriLabels=
 // fetch the sharp photos around the house once, so zooming in there is instant (they are kept on the Pi)
 async function prefetchHome(){const h=home();for(let z=12;z<=16;z++){const n=2**z,cx=(h.lon+180)/360*n,la=h.lat*Math.PI/180,cy=(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n,r=z>=15?2:1;
  for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++){try{await fetch(`/air/tile?k=photo&z=${z}&x=${Math.floor(cx)+dx}&y=${Math.floor(cy)+dy}`)}catch(e){}}}}
+const blackOut=y=>y.on('tileload',e=>{const im=e.tile;if(im._clean)return;try{const c=document.createElement('canvas');c.width=im.naturalWidth||256;c.height=im.naturalHeight||256;const g=c.getContext('2d');g.drawImage(im,0,0);
+    const d=g.getImageData(0,0,c.width,c.height),a=d.data;let n=0;for(let i=0;i<a.length;i+=4){if(a[i]+a[i+1]+a[i+2]<30){a[i+3]=0;n++}}
+    if(!n)return;if(n>a.length/4*.97){im.style.visibility='hidden';return}g.putImageData(d,0,0);im._clean=true;im.src=c.toDataURL()}catch(er){}});
 function initMap(){
   if(MAP||!window.L)return;
   MAP=L.map('map',{zoomControl:true,attributionControl:true,worldCopyJump:true,minZoom:3,maxZoom:19,zoomSnap:0,inertia:true,touchZoom:true,dragging:true,doubleClickZoom:false,bounceAtZoomLimits:false,preferCanvas:true,wheelPxPerZoomLevel:90}).setView([home().lat,home().lon],11);
@@ -350,9 +353,7 @@ function initMap(){
    usgs=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:11,maxNativeZoom:16,maxZoom:19,keepBuffer:2,updateWhenZooming:false,updateWhenIdle:true}).addTo(MAP);
    setTimeout(prefetchHome,8000);
    // over the ocean the US photos are black: make black see-through so the satellite map underneath shows
-   usgs.on('tileload',e=>{const im=e.tile;if(im._clean)return;try{const c=document.createElement('canvas');c.width=im.naturalWidth||256;c.height=im.naturalHeight||256;const g=c.getContext('2d');g.drawImage(im,0,0);
-    const d=g.getImageData(0,0,c.width,c.height),a=d.data;let n=0;for(let i=0;i<a.length;i+=4){if(a[i]+a[i+1]+a[i+2]<30){a[i+3]=0;n++}}
-    if(!n)return;if(n>a.length/4*.97){im.style.visibility='hidden';return}g.putImageData(d,0,0);im._clean=true;im.src=c.toDataURL()}catch(er){}});
+   blackOut(usgs);
    }
   oneFingerZoom();
   MAP.on('movestart zoomstart',()=>{window.FT_MOVING=true});MAP.on('moveend zoomend',()=>{clearTimeout(window.FT_MT);window.FT_MT=setTimeout(()=>{window.FT_MOVING=false},400)});
@@ -1021,8 +1022,8 @@ function setBody(){
    const kb=K.map(r=>`<div style="display:flex;gap:6px;margin-top:6px">${[...r].map(c=>`<button data-k="${c}" style="min-width:44px;font-size:20px;padding:8px 0">${c}</button>`).join('')}</div>`).join('');
    return row('Flight',`<div style="font-family:'Barlow Condensed';font-weight:800;font-size:40px;min-width:260px;border-bottom:3px solid #f47a2a;padding:0 6px">${esc(folTyped)||'<span style="color:#5b6576">B6 123</span>'}</div><button data-k="DEL">⌫ Delete</button>`)
     +`<div style="margin:4px 0 10px">${kb}</div>`
-    +row('',`<button data-act="follow" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Follow this flight</button>${FOL&&FOL.on?`<button data-act="unfollow">Stop following ${esc(FOL.q)}</button>`:''}`,
-      esc(folMsg)||'Type the flight number like B6 123 or JBU123. You can also do this from a phone or computer on your Wi-Fi: type '+(MYIP?MYIP+':8765':'the jumbotron\'s address')+'/track into the browser. During an Islanders game the hockey screen wins; the flight comes back after.');}
+    +row('',`<button data-act="follow" style="background:#f47a2a;border-color:#f47a2a;color:#120800">Follow this flight</button>${FOLS.map(t=>`<button data-act="unfollow" data-i="${esc(t.id)}">Stop ${esc(t.name||t.q)}</button>`).join('')}`,
+      esc(folMsg)||'Type the flight number like B6 123 or JBU123. On the control website, under Planes, you can also add a name, or set up a flight for later. During an Islanders game the flight is a thin line under it.');}
   case 'modes':return row('Main modes',`<button data-m="table" aria-pressed="${S.mode==='table'}">Table mode ★</button><button data-m="map" aria-pressed="${S.mode==='map'}">Map mode ★</button><button data-m="side" aria-pressed="${S.mode==='side'}">Side view</button>`)
    +row('Extra modes',`<button data-m="spotter" aria-pressed="${S.mode==='spotter'}">Spotter</button><button data-m="stats" aria-pressed="${S.mode==='stats'}">Today's stats</button><button data-m="board" aria-pressed="${S.mode==='board'}">JFK board</button><button data-m="runway" aria-pressed="${S.mode==='runway'}">Runway mode</button><button data-m="team" aria-pressed="${S.mode==='team'}">🏒 Islanders plane</button>`,'Spotter points you to the nearest plane in the sky. Stats counts the day. JFK board lists planes coming and going. Runway shows which JFK runways are in use.')
    +row('Table look',`<button data-st="broadcast" aria-pressed="${S.style==='broadcast'}">TV broadcast ★</button><button data-st="clean" aria-pressed="${S.style==='clean'}">Clean</button><button data-st="board" aria-pressed="${S.style==='board'}">Flip board</button><button data-st="radar" aria-pressed="${S.style==='radar'}">Green radar</button>`)
@@ -1110,10 +1111,10 @@ function render(soft){
   if(picking){renderPick();wire();return}
   if(m!=='map'){$('map').classList.remove('on');rc.style.display='none'}
   if(m!=='side'||(FOL&&FOL.on))sv.style.display='none';
-  if(FOL&&FOL.on){$('map').classList.remove('on');rc.style.display='none';if(FOLV==='map'&&window.L&&FOL.state!=='landed')renderFolMap();else{fmap.style.display='none';renderFollow()}}
+  if(FOL&&FOL.on){$('map').classList.remove('on');rc.style.display='none';if(FOLV==='all'&&FOLS.length<2)FOLV='map';if(FOLV!=='card'&&window.L&&(FOL.state!=='landed'||fmDown(FOL)||FOLV==='all'))renderFolMap();else{fmap.style.display='none';renderFollow()}}
   else ({table:renderTable,map:renderMap,side:renderSide,spotter:renderSpotter,stats:renderStats,board:renderBoard,runway:renderRunway,team:renderTeam}[m]||renderTable)();
   if(showSet)view.insertAdjacentHTML('beforeend',setHTML());
-  if(fails>=3)view.insertAdjacentHTML('beforeend',`<div class="warnbar">CAN'T REACH THE PLANE DATA RIGHT NOW · TRYING AGAIN</div>`);
+  if(fails>=3&&!(FOL&&FOL.on))view.insertAdjacentHTML('beforeend',`<div class="warnbar">CAN'T REACH THE PLANE DATA RIGHT NOW · TRYING AGAIN</div>`);
   wire();if(!keepTimer)tick();dimNow();
   const b=view.querySelector('.pdots i.on b');if(b)b.style.animationDelay=-(performance.now()-cardAt)+'ms';
 }
@@ -1121,7 +1122,7 @@ function wire(){
   // Dec 20: tap a bar to jump to that plane; tapping the one that is showing starts its time over (the cards keep sliding after)
   view.querySelectorAll('.pdots .pd[data-dot]').forEach(el=>el.onclick=e=>{e.stopPropagation();const i=+el.dataset.dot;if(i>=0&&i<cyc().length){idx=i;render();}});
   view.querySelectorAll('[data-act]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.act;
-    if(a==='folcard'||a==='folmap'){FOLV=a==='folmap'?'map':'card';render();return}
+    if(a==='folcard'||a==='folmap'||a==='folall'){FOLV=a.slice(3);fmKey='';fmUser=0;render();return}
     else if(a==='foltrip'){fmUser=0;fmClose=!fmClose;fmFit();render(true);return}
     else if(a==='set'){showSet=true}else if(a==='done'){showSet=false}
     else if(a==='map'){alertBack=null;S.mode='map';sel=null;saveCfg();render();fitHome();poll();return}
@@ -1149,7 +1150,8 @@ function wire(){
     else if(a==='ttest'){showSet=false;render();touchTest();return}
     else if(a==='night'){NIGHT=!NIGHT;save('ft.night',NIGHT);if(KIOSK)parent.postMessage(NIGHT?'ft:night:on':'ft:night:off','*');dimNow()}
     else if(a==='follow'){folSet(folTyped);return}
-    else if(a==='unfollow'){folClear();return}
+    else if(a==='unfollow'){folClear(b.dataset.i);return}
+    else if(a==='folsel'){folId=b.dataset.i;folTurn=nowMs();folStay=nowMs()+120000;FOLV='map';fmClose=false;fmUser=0;fmKey='';folPick();render(true);return}
     else if(a==='pick'){showSet=false;picking=true;render();if(HOME)MAP.setView([HOME.lat,HOME.lon],13,{animate:false});else fitHome();return}
     else if(a==='pkb'){pickAddr=($('addr')||{}).value||pickAddr;pickKb=!pickKb;renderPick();wire();return}
     else if(a==='pfind'){findAddr();return}
@@ -1193,14 +1195,21 @@ addEventListener('resize',fit);fit();
 /* ---------- follow one flight (the Pi keeps watching it, this screen shows it) ---------- */
 let FOL=null,folTyped='',folMsg='',MYIP='';
 fetch('/info').then(r=>r.json()).then(j=>{MYIP=j.ip||''}).catch(()=>{});
-async function folPoll(){try{const j=await (await fetch('/track/state')).json();const was=FOL&&FOL.on,chg=JSON.stringify(j.last)+j.state+JSON.stringify(j.route)+(j.events||[]).length;
-  const before=FOL?JSON.stringify(FOL.last)+FOL.state+JSON.stringify(FOL.route)+(FOL.events||[]).length:'';const ps=FOL&&FOL.state,pq=FOL&&FOL.set;FOL=j;folAt=nowMs();if(j.on&&j.set!==pq){FOLV='map';fmClose=false;fmUser=0;fmKey=''}
-  if(ps&&ps!=='landed'&&j.state==='landed'&&(KIOSK||!TESTING))fetch('/led?fx=runway').catch(()=>{});
-  if(picking||alertOn)return;if(!!was!==!!j.on||(j.on&&chg!==before&&!showSet))render(true);}catch(e){}}
+// several flights: they take turns, 20 seconds each. One that is landing goes first. Tap a name to stay on it for 2 minutes
+let FOLS=[],folId='',folTurn=0,folStay=0,folJump=0,folT=0;
+const folPick=()=>{const L=FOLS;if(!L.length){FOL=FOL&&!FOL.on?FOL:{on:false};return}const n=nowMs(),land=L.find(t=>t.landing||fmDown(t));let t=L.find(q=>q.id===folId);if(n>folStay&&land&&(!t||!(t.landing||fmDown(t))))t=land;if(!t)t=L[0];
+  if(t.id!==folId){folId=t.id;folTurn=n;fmClose=false;fmUser=0;fmKey=''}FOL=t};
+const fmDown=t=>t.state==='landed'&&t.now-(t.landed_at||0)+(nowMs()-folAt)/1000<75;
+async function folPoll(){clearTimeout(folT);try{const j=await (await fetch('/track/state')).json(),was=!!(FOL&&FOL.on),old=FOL,sig=t=>t&&t.on?t.id+JSON.stringify(t.last)+t.state+t.name+JSON.stringify(t.route)+(t.events||[]).length+(t.path||[]).length+t.landing:'';const before=sig(old)+FOLS.length,ps=Object.fromEntries(FOLS.map(t=>[t.id,t.state]));
+  FOLS=j.all||(j.on?[j]:[]);folAt=nowMs();for(const t of FOLS){t.now=j.now;if(ps[t.id]&&ps[t.id]!=='landed'&&t.state==='landed'&&(KIOSK||!TESTING))fetch('/led?fx=runway').catch(()=>{})}
+  if(j.jump&&j.jump!==folJump){const t=FOLS.find(q=>q.jump===j.jump);if(folJump||FOLS.length===1){if(t){folId=t.id;folTurn=nowMs();folStay=nowMs()+60000}FOLV='map';fmClose=false;fmUser=0;fmKey=''}folJump=j.jump}
+  FOL=null;folPick();if(!FOL)FOL={on:false};
+  if(!picking&&!alertOn&&(was!==!!FOL.on||(FOL.on&&!showSet&&sig(FOL)+FOLS.length!==before)))render(true)}catch(e){}
+  folT=setTimeout(folPoll,FOLS.some(t=>t.landing)?3000:FOLS.length?8000:10000)}
+setInterval(()=>{if(FOLS.length<2||!FOL||!FOL.on||showSet||picking||alertOn||FOLV==='all')return;const n=nowMs();if(n<folStay||n-folTurn<20000||n-fmUser<30000||FOL.landing||fmDown(FOL))return;folId=FOLS[(FOLS.findIndex(t=>t.id===FOL.id)+1)%FOLS.length].id;folTurn=n;fmClose=false;fmUser=0;fmKey='';folPick();render(true)},1000);
 async function folSet(q){try{const r=await fetch('/track/set',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'q='+encodeURIComponent(q)});
-  const j=await r.json();if(!r.ok){folMsg=j.error||'That did not work.';render();return}FOL=j;FOLV='map';fmClose=false;fmUser=0;fmKey='';folTyped='';folMsg='';showSet=false;render()}catch(e){folMsg='Could not reach the jumbotron helper.';render()}}
-async function folClear(){try{await fetch('/track/clear',{method:'POST',headers:{'Accept':'application/json'}})}catch(e){}FOL={on:false};showSet=false;render();poll()}
-setInterval(folPoll,10000);
+  const j=await r.json();if(!r.ok){folMsg=j.error||'That did not work.';render();return}folTyped='';folMsg='';showSet=false;folJump=1;await folPoll();render()}catch(e){folMsg='Could not reach the jumbotron helper.';render()}}
+async function folClear(id){try{await fetch('/track/clear',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:'id='+encodeURIComponent(id||'')})}catch(e){}FOLS=FOLS.filter(t=>id&&t.id!==id);FOL=null;folPick();if(!FOL)FOL={on:false};if(!FOL.on)showSet=false;render();poll()}
 // sold by Delta, flown by a partner airline: show the name and number on the ticket
 const folBrand=t=>({DAL:'Delta Connection',AAL:'American Eagle',UAL:'United Express',ASA:'Alaska Airlines',ACA:'Air Canada'})[t.brand]||'',folNum=t=>{const n=t.brand?((airlineByIcao(t.brand)||{}).iata||t.brand)+(t.cs||'').slice(3):(t.route&&t.route.num)||'';return n?n.slice(0,2)+' '+n.slice(2):''};
 function renderFollow(){
@@ -1219,7 +1228,7 @@ function renderFollow(){
  <div style="position:relative;display:flex;gap:22px;align-items:center">
   ${cat?logoHTML(f,110):''}
   <div style="flex:1;min-width:0">
-   <div style="display:flex;font-family:'Barlow Condensed';font-weight:700;font-size:19px;letter-spacing:1px"><span style="background:#f47a2a;padding:5px 12px">FOLLOWING</span><span style="background:#fff;color:#071634;padding:5px 12px">${esc(t.q)}</span><span style="padding:5px 12px;color:#b9c6e4">${clock()}</span></div>
+   <div style="display:flex;font-family:'Barlow Condensed';font-weight:700;font-size:19px;letter-spacing:1px"><span style="background:#f47a2a;padding:5px 12px">FOLLOWING</span><span style="background:#fff;color:#071634;padding:5px 12px">${esc(t.name||t.q)}</span><span style="padding:5px 12px;color:#b9c6e4">${clock()}</span></div>
    <div style="font-family:'Barlow Condensed';font-weight:800;font-size:44px;line-height:1.05;text-transform:uppercase;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.al||t.cs||t.q)}${folNum(t)?' <span style="color:#f47a2a">'+esc(folNum(t))+'</span>':''}</div>
   </div>
  </div>
@@ -1238,7 +1247,7 @@ function renderFollow(){
   <div style="background:rgba(255,255,255,.07);border-top:4px solid #fff;padding:8px 12px;font-family:'Barlow';font-size:13px;line-height:1.45"><div style="font-family:'Barlow Condensed';font-size:15px;letter-spacing:1.5px;color:#b9c6e4;font-weight:700">UPDATES</div>
    ${ev.length?ev.map(e=>`<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b style="color:#f47a2a">${hhmm(e.t*1000)}</b> ${esc(e.txt)}</div>`).join(''):'<div style="color:#8d98ab">None yet</div>'}</div>
  </div>
- <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+btns(st==='landed'?'':'<button class="sbtn" data-act="folmap">Map</button>');
+ <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+(FOLS.length>1?`<div style="position:absolute;right:20px;top:18px;display:flex;gap:8px;z-index:6">${folChips()}</div>`:'')+btns(st==='landed'?'':'<button class="sbtn" data-act="folmap">Map</button>');
 }
 
 /* ---------- the followed flight on a map: solid orange = where it flew, orange dots = the direct way to where it lands ---------- */
@@ -1247,6 +1256,7 @@ const fmap=document.createElement('div');fmap.id='fmap';fmap.style.cssText='posi
 function fmInit(){if(FM)return;FM=L.map(fmap,{zoomControl:false,attributionControl:true,minZoom:2,maxZoom:15,zoomSnap:0,doubleClickZoom:true,preferCanvas:true}).setView([home().lat,home().lon],7);FM.attributionControl.setPrefix(false).setPosition('topright');
   if(ESRI_ON)L.tileLayer('/air/esri?z={z}&x={x}&y={y}',{maxNativeZoom:19,maxZoom:19,attribution:ATTR_ESRI,keepBuffer:2,updateWhenIdle:true}).addTo(FM);
   else L.tileLayer(TESTING&&QS.get('tiles')||TILE_URL,{maxNativeZoom:15,maxZoom:19,attribution:ATTR.split(' · Close')[0],keepBuffer:2,updateWhenIdle:true}).addTo(FM);
+  if(!ESRI_ON){const y=L.tileLayer('/air/tile?k=photo&z={z}&x={x}&y={y}',{bounds:US_BOUNDS,minZoom:12,maxNativeZoom:16,maxZoom:19,keepBuffer:2,updateWhenIdle:true});blackOut(y);y.addTo(FM)}
   fmLay=L.layerGroup().addTo(FM);FM.getContainer().addEventListener('pointerdown',()=>{fmUser=nowMs()},true);}
 // the shortest way between two places, as points on the map
 function fmArc(a,b){const R=Math.PI/180,v=p=>[Math.cos(p[0]*R)*Math.cos(p[1]*R),Math.cos(p[0]*R)*Math.sin(p[1]*R),Math.sin(p[0]*R)],A=v(a),B=v(b),w=Math.acos(Math.max(-1,Math.min(1,A[0]*B[0]+A[1]*B[1]+A[2]*B[2])));if(w<.002)return [a,b];
@@ -1254,25 +1264,46 @@ function fmArc(a,b){const R=Math.PI/180,v=p=>[Math.cos(p[0]*R)*Math.cos(p[1]*R),
 // crossing the date line: keep going instead of jumping to the other side of the map
 const fmNear=(p,c)=>{let l=p[1];while(l-c>180)l-=360;while(l-c<-180)l+=360;return [p[0],l]},fmRun=(P,c)=>P.map(p=>{const q=fmNear(p,c);c=q[1];return q});
 // where it is right now: the last position, moved ahead by its speed (up to a minute and a half)
-function fmPos(){const t=FOL,l=t&&t.last;if(!l)return null;const age=t.now-l.t+(nowMs()-folAt)/1000;if(l.ground||t.state!=='air'||age<0)return [l.lat,l.lon];const q=travel({lat:l.lat,lon:l.lon},l.trk,l.gs*1.15078*Math.min(age,90)/3600);return [q.lat,q.lon]}
-function fmData(){const t=FOL,r=t.route||{},ok=a=>a&&a.lat!=null&&a.lon!=null?[+a.lat,+a.lon]:null;let F=ok(r.from),T=ok(r.to),P=fmPos();const c=F?F[1]:P?P[1]:home().lon;if(F)F=fmNear(F,c);if(P)P=fmNear(P,c);if(T)T=fmNear(T,P?P[1]:c);return {F,T,P,c}}
-function fmFit(){if(!FM)return;const {F,T,P}=fmData();fmAuto=true;if(fmClose&&P)FM.setView(P,Math.max(8,Math.min(10,FM.getZoom()<8?8:FM.getZoom())),{animate:false});
-  else{const B=[F,T,P].filter(Boolean);if(F&&T)B.push(...fmRun(fmArc(F,T),F[1]));if(B.length>1)FM.fitBounds(L.latLngBounds(B),{paddingTopLeft:[70,120],paddingBottomRight:[70,150],maxZoom:10,animate:false});else if(P)FM.setView(P,8,{animate:false});else FM.setView([home().lat,home().lon],7,{animate:false})}fmAuto=false}
-function fmDraw(){const t=FOL,{F,T,P}=fmData(),far=t.state==='lost';fmLay.clearLayers();const line=(A,o)=>{if(A.length<2)return;L.polyline(A,{color:'#04102a',weight:(o.weight||5)+4,opacity:.55,interactive:false}).addTo(fmLay);L.polyline(A,{interactive:false,...o}).addTo(fmLay)},dots=(A,c='#ff9a4d')=>{if(A.length>1)L.polyline(A,{color:c,weight:4,opacity:.95,dashArray:'1 11',lineCap:'round',interactive:false}).addTo(fmLay)};
+const FMC=['#f47a2a','#4cc3ff','#7be36a','#ff7ac0','#ffd84a','#b79bff','#ffffff','#5fe0c8'],folNm=t=>t.name||folNum(t)||t.q,folCity=a=>a&&(a.city||a.code)||'';
+const folChips=()=>FOLS.map((t,i)=>`<button data-act="folsel" data-i="${esc(t.id)}" style="border:0;border-radius:6px;padding:9px 14px;font:800 19px 'Barlow Condensed';white-space:nowrap;background:${FOLV!=='all'&&t.id===FOL.id?'#f47a2a':'rgba(7,22,52,.93)'};color:#fff">${FOLV==='all'?`<i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${FMC[i%8]};margin-right:8px"></i>`:''}${esc(folNm(t))}</button>`).join('');
+function fmPos(t){const l=t&&t.last;if(!l)return null;const age=t.now-l.t+(nowMs()-folAt)/1000;if(l.ground||t.state!=='air'||age<0)return [l.lat,l.lon];const q=travel({lat:l.lat,lon:l.lon},l.trk,l.gs*1.15078*Math.min(age,90)/3600);return [q.lat,q.lon]}
+function fmData(t){const r=t.route||{},ok=a=>a&&a.lat!=null&&a.lon!=null?[+a.lat,+a.lon]:null;let F=ok(r.from),T=ok(r.to),P=fmPos(t);const c=F?F[1]:P?P[1]:home().lon;if(F)F=fmNear(F,c);if(P)P=fmNear(P,c);if(T)T=fmNear(T,P?P[1]:c);return {F,T,P,c}}
+// the landing: the plane and the airport fill the map, so it zooms in by itself as they get closer
+const fmLand=()=>FOLV==='map'&&FOL&&(FOL.landing||fmDown(FOL));let fmLandAt=0;
+function fmFollow(first){const {T,P}=fmData(FOL);if(!P)return;fmLandAt=nowMs();const near=T&&FM.distance(P,T)<2500,B=near||!T?L.latLngBounds([P,P]).pad(0):L.latLngBounds([P,T]),o={paddingTopLeft:[110,190],paddingBottomRight:[190,150],maxZoom:near||fmDown(FOL)?15:14};first?FM.fitBounds(B,{...o,animate:false}):FM.flyToBounds(B,{...o,duration:2.2,easeLinearity:.4})}
+function fmFit(){if(!FM)return;if(fmLand()){fmFollow(true);return}const L0=FOLV==='all'?FOLS:[FOL],B=[];let P1=null;for(const t of L0){const {F,T,P}=fmData(t);B.push(...[F,T,P].filter(Boolean));if(F&&T)B.push(...fmRun(fmArc(F,T),F[1]));P1=P1||P}
+  if(fmClose&&P1&&FOLV==='map')FM.setView(P1,Math.max(8,Math.min(10,FM.getZoom()<8?8:FM.getZoom())),{animate:false});
+  else if(B.length>1)FM.fitBounds(L.latLngBounds(B),{paddingTopLeft:[70,120],paddingBottomRight:[70,150],maxZoom:10,animate:false});else if(P1)FM.setView(P1,8,{animate:false});else FM.setView([home().lat,home().lon],7,{animate:false})}
+const fmMk={};
+function fmDraw(){const was={};for(const k in fmMk){was[k]=fmMk[k].getLatLng();delete fmMk[k]}fmLay.clearLayers();const all=FOLV==='all',seen={},land=fmLand(),boxes=[],hit=b=>boxes.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]),pt=p=>FM.latLngToContainerPoint(p);
+  if(all)for(const t of FOLS){const {F,T,P}=fmData(t);if(P){const q=pt(P);boxes.push([q.x-24,q.y-24,q.x+24,q.y+24])}for(const [p,a] of [[F,(t.route||{}).from],[T,(t.route||{}).to]])if(p){const q=pt(p),w=folCity(a).length*5+12;boxes.push([q.x-w,q.y-8,q.x+w,q.y+42])}}
+  (all?FOLS:[FOL]).forEach((t,n)=>{const col=all?FMC[FOLS.indexOf(t)%8]:'#f47a2a',{F,T,P}=fmData(t),far=t.state==='lost',w=all?4:5;
+  const line=A=>{if(A.length<2)return;L.polyline(A,{color:'#04102a',weight:w+4,opacity:.55,interactive:false}).addTo(fmLay);L.polyline(A,{color:col,weight:w,opacity:1,interactive:false}).addTo(fmLay)},dots=A=>{if(A.length>1)L.polyline(A,{color:all?col:'#ff9a4d',weight:4,opacity:.95,dashArray:'1 11',lineCap:'round',interactive:false}).addTo(fmLay)};
   if(P){const pts=t.path||[];let cur=F?F[1]:P[1],run=[];
     if(F){const p0=pts.length?[pts[0][0],pts[0][1]]:P,gap=miles({lat:F[0],lon:F[1]},{lat:p0[0],lon:p0[1]});if(gap>12)dots(fmRun(fmArc(F,p0),cur));else if(!t.last.ground)run=[F]}   // the part before the Pi was watching: dots until the real path is known
-    for(const p of pts){const q=fmNear([p[0],p[1]],cur);cur=q[1];run.push(q)}if(!t.last.ground||pts.length)run.push(fmNear(P,cur));line(run,{color:'#f47a2a',weight:5,opacity:1});if(T)dots(fmRun(fmArc(P,T),P[1]))}
+    for(const p of pts){const q=fmNear([p[0],p[1]],cur);cur=q[1];run.push(q)}if(!t.last.ground||pts.length)run.push(fmNear(P,cur));line(run);if(T&&t.state!=='landed')dots(fmRun(fmArc(P,T),P[1]))}
   else if(F&&T)dots(fmRun(fmArc(F,T),F[1]));
-  const r=t.route||{};for(const [p,a] of [[F,r.from],[T,r.to]])if(p)L.marker(p,{interactive:false,keyboard:false,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-8px;top:-8px;width:16px;height:16px;box-sizing:border-box;border:4px solid #fff;background:#0b2350;border-radius:50%"></div><div style="position:absolute;top:13px;left:0;transform:translateX(-50%);background:#071634;color:#fff;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">${esc(a.city||a.code)}</div>`})}).addTo(fmLay);
-  fmPl=P?L.marker(P,{interactive:false,keyboard:false,zIndexOffset:900,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-29px;top:-29px;filter:drop-shadow(0 2px 3px #000);opacity:${far?.6:1}">${arrowSvg(t.last.trk||0,'#fff',58)}</div>`})}).addTo(fmLay):null}
-function renderFolMap(){const t=FOL,r=t.route||{},l=t.last,st=t.state;fmap.style.display='block';fmInit();FM.invalidateSize(false);const key=[t.set,!!l,r.from&&r.from.code,r.to&&r.to.code].join();if(key!==fmKey){fmKey=key;fmFit()}fmDraw();
-  const pfx=(t.cs||'').slice(0,3),cat=airlineByIcao(t.brand||pfx),nm=folBrand(t)||r.airline||(cat&&cat.name)||t.cs||t.q,num=folNum(t);
-  const big={searching:'Looking for the plane',gate:'On the ground'+(r.from?' in '+(r.from.city||r.from.code):''),air:t.where||'In the air',lost:'Last seen '+(t.seen?hhmm(t.seen*1000):'')}[st]||'',small={searching:t.now-t.set>150?'Already flying? Type the callsign from Flightradar24, like RPA5812.':'It shows up when its tracker turns on, at the gate or at takeoff.',lost:'No tracker can hear it right now. Normal over the ocean.'}[st]||'';
-  const left=t.eta?Math.max(0,t.eta-t.now):null,lt=left==null?'—':left>=3600?Math.floor(left/3600)+' H '+String(Math.floor(left%3600/60)).padStart(2,'0')+' M':Math.round(left/60)+' MIN',cell=(k,v)=>`<div style="min-width:0"><div style="font:700 15px 'Barlow Condensed';letter-spacing:1.5px;color:#b9c6e4">${k}</div><div style="font:800 30px 'Barlow Condensed';line-height:1.1;white-space:nowrap">${esc(v)}</div></div>`;
-  view.innerHTML=`<div class="mapui"><div style="position:absolute;left:16px;top:14px;background:rgba(7,22,52,.93);border-left:8px solid #f47a2a;padding:8px 18px 10px;color:#fff;max-width:620px;pointer-events:none"><div style="font:800 32px 'Barlow Condensed';line-height:1.1;text-transform:uppercase;white-space:nowrap">${esc(nm)}${num?` <span style="color:#f47a2a">${esc(num)}</span>`:''}</div><div style="font:700 21px 'Barlow Condensed';margin-top:2px">${esc(big)}</div>${small?`<div style="font-size:15px;color:#b9c6e4;margin-top:2px">${small}</div>`:''}</div>
-   <div style="position:absolute;left:0;right:0;bottom:0;height:88px;background:rgba(7,22,52,.93);border-top:4px solid #f47a2a;color:#fff;display:flex;align-items:center;gap:34px;padding:0 16px 0 24px;box-sizing:border-box">${cell('HEIGHT',l?(l.ground?'GROUND':U.alt(l.alt)):'—')}${cell('SPEED',l&&!l.ground?U.spd(l.gs):'—')}${cell('LANDS',t.eta?hhmm(t.eta*1000):'—')}${cell('TIME LEFT',st==='air'?lt:'—')}</div>${btns(`${l?`<button class="sbtn" data-act="foltrip">${fmClose?'Whole trip':'Close up'}</button>`:''}<button class="sbtn" data-act="folcard">▣ Card</button>`)}</div>`;
+  const r=t.route||{};for(const [p,a] of [[F,r.from],[T,r.to]])if(p&&!seen[a.code]){seen[a.code]=1;L.marker(p,{interactive:false,keyboard:false,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-8px;top:-8px;width:16px;height:16px;box-sizing:border-box;border:4px solid #fff;background:#0b2350;border-radius:50%"></div><div style="position:absolute;top:13px;left:0;transform:translateX(-50%);background:#071634;color:#fff;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">${esc(folCity(a))}</div>`})}).addTo(fmLay)}
+  let at='left:30px;top:-15px';if(all&&P){const q=pt(P),w=folNm(t).length*10+22,O=[[30,-15],[-30-w,-15],[-w/2,-60],[-w/2,32],[30,-52],[30,24],[-30-w,-52],[-30-w,24]],o=O.find(o=>!hit([q.x+o[0],q.y+o[1],q.x+o[0]+w,q.y+o[1]+30]))||O[0];boxes.push([q.x+o[0],q.y+o[1],q.x+o[0]+w,q.y+o[1]+30]);at=`left:${o[0]}px;top:${o[1]}px`}
+  const M=land&&was[t.id]&&P&&Math.abs(was[t.id].lat-P[0])+Math.abs(was[t.id].lng-P[1])<.03?was[t.id]:P;   // no jump when a new position comes in
+  if(P)fmMk[t.id]=L.marker(M,{interactive:all,keyboard:false,zIndexOffset:900,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-29px;top:-29px;filter:drop-shadow(0 2px 3px #000);opacity:${far?.6:1}">${arrowSvg(t.last.trk||0,'#fff',58)}</div>${all?`<div style="position:absolute;${at};background:${col};color:#071634;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">${esc(folNm(t))}</div>`:''}`})}).on('click',()=>{folId=t.id;folStay=nowMs()+120000;FOLV='map';fmKey='';folPick();render(true)}).addTo(fmLay)})}
+function renderFolMap(){const all=FOLV==='all',t=FOL,r=t.route||{},l=t.last,st=t.state,land=fmLand();fmap.style.display='block';fmInit();FM.invalidateSize(false);
+  const key=(all?FOLS:[t]).map(t=>[t.id,!!t.last,t.route&&t.route.from&&t.route.from.code,t.route&&t.route.to&&t.route.to.code].join()).join(';')+FOLV+(land?'L':'');
+  if(key!==fmKey){const zoomIn=land&&fmKey&&!fmKey.endsWith('L')&&fmKey.startsWith(t.id);fmKey=key;zoomIn?fmFollow(false):fmFit()}fmDraw();
+  const pfx=(t.cs||'').slice(0,3),cat=airlineByIcao(t.brand||pfx),nm=t.name||folBrand(t)||r.airline||(cat&&cat.name)||t.cs||t.q,num=folNum(t)||(t.name?t.q:'');
+  const left=t.eta?Math.max(0,t.eta-t.now-(nowMs()-folAt)/1000):null,lt=left==null?'—':left>=3600?Math.floor(left/3600)+' H '+String(Math.floor(left%3600/60)).padStart(2,'0')+' M':Math.max(1,Math.round(left/60))+' MIN';
+  const big=st==='landed'?'Landed'+(r.to?' in '+folCity(r.to):''):t.landing?'Landing in '+folCity(r.to)+(left!=null?left<60?', any moment':' in about '+Math.max(1,Math.round(left/60))+' minute'+(Math.round(left/60)>1?'s':''):''):({searching:'Looking for the plane',gate:'On the ground'+(r.from?' in '+folCity(r.from):''),air:t.where||'In the air',lost:'Last seen '+(t.seen?hhmm(t.seen*1000):'')}[st]||''),small={searching:t.now-t.set>150?'Already flying? Type the callsign from Flightradar24, like RPA5812.':'It shows up when its tracker turns on, at the gate or at takeoff.',lost:'No tracker can hear it right now. Normal over the ocean.'}[st]||'';
+  const cell=(k,v)=>`<div style="min-width:0"><div style="font:700 15px 'Barlow Condensed';letter-spacing:1.5px;color:#b9c6e4">${k}</div><div style="font:800 30px 'Barlow Condensed';line-height:1.1;white-space:nowrap">${esc(v)}</div></div>`;
+  const head=all?'':`<div style="position:absolute;left:16px;top:14px;background:${land?'#f47a2a':'rgba(7,22,52,.93)'};border-left:8px solid ${land?'#fff':'#f47a2a'};padding:8px 18px 10px;color:${land?'#0b1730':'#fff'};max-width:${FOLS.length>1?520:640}px;pointer-events:none"><div style="font:800 32px 'Barlow Condensed';line-height:1.1;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}${num&&num!==nm?` <span style="color:${land?'#fff':'#f47a2a'}">${esc(num)}</span>`:''}</div><div style="font:${land?'800 27px':'700 21px'} 'Barlow Condensed';margin-top:2px">${esc(big)}</div>${small?`<div style="font-size:15px;color:#b9c6e4;margin-top:2px">${small}</div>`:''}</div>`;
+  const foot=all?FOLS.slice(0,4).map(t=>cell(esc(folNm(t)).toUpperCase(),t.state==='air'&&t.eta?'Lands '+hhmm(t.eta*1000):{gate:'At the gate',lost:'Out of range',landed:'Landed',searching:'Looking'}[t.state]||'In the air')).join(''):cell('HEIGHT',l?(l.ground?'GROUND':U.alt(l.alt)):'—')+cell('SPEED',l&&!l.ground?U.spd(l.gs):'—')+cell('LANDS',t.eta?hhmm(t.eta*1000):'—')+cell('TIME LEFT',st==='air'?lt:'—');
+  view.innerHTML=`<div class="mapui">${head}${FOLS.length>1?`<div style="position:absolute;right:16px;top:28px;display:flex;flex-direction:column;align-items:flex-end;gap:6px">${folChips()}</div>`:''}
+   <div style="position:absolute;left:0;right:0;bottom:0;height:88px;background:rgba(7,22,52,.93);border-top:4px solid #f47a2a;color:#fff;display:flex;align-items:center;gap:${all?28:34}px;padding:0 16px 0 24px;box-sizing:border-box">${foot}</div>${btns((FOLS.length>1&&!all?'<button class="sbtn" data-act="folall">All flights</button>':'')+(!all&&l&&!land?`<button class="sbtn" data-act="foltrip">${fmClose?'Whole trip':'Close up'}</button>`:'')+(all?'<button class="sbtn" data-act="folmap">One flight</button>':'<button class="sbtn" data-act="folcard">▣ Card</button>'))}</div>`;
   view.classList.add('passthru')}
-setInterval(()=>{if(!(FOL&&FOL.on)||FOLV!=='map'||!FM||fmap.style.display==='none'||alertOn||document.hidden)return;const {P}=fmData();if(P&&fmPl){fmPl.setLatLng(P);if(nowMs()-fmUser>30000){if(fmClose)FM.setView(P,FM.getZoom(),{animate:false});else if(fmUser){fmUser=0;fmFit()}}}},1000);
+// the plane glides between the positions. While landing it moves 10 times a second, and the map follows
+let fmTick=0;setInterval(()=>{if(!(FOL&&FOL.on)||FOLV==='card'||!FM||fmap.style.display==='none'||alertOn||document.hidden)return;const land=fmLand();if(!land&&++fmTick%10)return;const n=nowMs();
+  for(const id in fmMk){const t=FOLS.find(q=>q.id===id);if(!t)continue;const {P}=fmData(t);if(!P)continue;const m=fmMk[id],o=m.getLatLng(),d=Math.abs(o.lat-P[0])+Math.abs(o.lng-P[1]);m.setLatLng(land&&d<.03?[o.lat+(P[0]-o.lat)*.12,o.lng+(P[1]-o.lng)*.12]:P);
+    if(land&&id===FOL.id&&n-fmUser>20000&&n-fmLandAt>4000){const q=FM.latLngToContainerPoint(m.getLatLng()),off=q.x<150||q.x>874||q.y<140||q.y>470;if(off||n-fmLandAt>(fmDown(FOL)?20000:9000))fmFollow(false)}}
+  if(!land&&FOLV==='map'&&n-fmUser>30000){const {P}=fmData(FOL);if(fmClose&&P)FM.setView(P,FM.getZoom(),{animate:false});else if(fmUser){fmUser=0;fmFit()}}},100);
 
 /* ---------- start ---------- */
 async function start(){
