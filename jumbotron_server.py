@@ -160,7 +160,7 @@ ADSBDB = os.environ.get('JUMBO_ADSBDB', 'https://api.adsbdb.com/v0/')
 LOGO_CDN = os.environ.get('JUMBO_LOGOS', 'https://cdn.jsdelivr.net/npm/soaring-symbols@0.6.6/dist/airlines/')
 PHOTO_HOSTS = tuple(os.environ.get('JUMBO_PHOTO_HOSTS', 'airport-data.com').split(','))
 LOGO_DIR = os.path.join(HERE, 'tracker_cache', 'logos')
-AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0, 'geo_next': 0.0, 'geo_pause': 0.0}
+AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0, 'geo_next': 0.0, 'geo_pause': 0.0, 'sky_next': 0.0, 'sky_pause': 0.0}
 # Plane photos: Planespotters.net public photo API (photographer named on screen, photo links to its page, picture loaded straight from Planespotters by the screen)
 PLANESPOTTERS = os.environ.get('JUMBO_PS', 'https://api.planespotters.net/pub/photos/hex/')
 PS_AGENT = 'KannerKreationsJumbotron/5 (home flight display; +https://api.github.com/repositories/1501117726)'
@@ -182,6 +182,26 @@ def _air_get(url, kind, gap, agent=None):
             with AIR_LOCK: AIR[kind + '_pause'] = time.time() + 120
         return e.code, e.read() or b''
 
+# every plane the plane screens see is remembered for 3 hours, so a flight followed later already has its path
+SEEN_AIR = {}; SEEN_LOCK = threading.Lock(); SEEN_AT = [0.0]
+def seen_air(body):
+    now = time.time()
+    try: L = json.loads(body); L = L.get('ac') or L.get('aircraft') or []
+    except Exception: return
+    with SEEN_LOCK:
+        for a in L:
+            h = str(a.get('hex') or '').lower().lstrip('~'); la, lo = a.get('lat'), a.get('lon')
+            if not h or la is None or lo is None or (a.get('seen_pos') or 0) > 30: continue
+            p = SEEN_AIR.setdefault(h, []); g = 1 if a.get('alt_baro') == 'ground' else 0
+            if p and now - p[-1][0] < 12: continue
+            if p and g and p[-1][3]: p[-1][0] = now; continue
+            p.append([now, round(la, 3), round(lo, 3), g])
+            if len(p) > 500: del p[1:-1:2]
+        if now - SEEN_AT[0] > 300:
+            SEEN_AT[0] = now
+            for h in [h for h, p in SEEN_AIR.items() if now - p[-1][0] > 3 * 3600]: del SEEN_AIR[h]
+            if len(SEEN_AIR) > 3000:
+                for h in sorted(SEEN_AIR, key=lambda h: SEEN_AIR[h][-1][0])[:len(SEEN_AIR) - 3000]: del SEEN_AIR[h]
 def air_near(q):
     lat = max(-85.0, min(85.0, float(q.get('lat', ['0'])[0])))
     lon = ((float(q.get('lon', ['0'])[0]) + 180) % 360) - 180
@@ -198,6 +218,7 @@ def air_near(q):
     if code != 200:
         if hit: return hit[1]
         raise ValueError('adsb.fi answered %s' % code)
+    seen_air(body)
     with LOCK: CACHE[url] = (time.time(), body, 'application/json')
     return body
 
@@ -887,14 +908,50 @@ def where_words(lat, lon):
     if d < 15: return 'Over ' + city
     if d < 40: return 'Near ' + city
     return '%d mi %s of %s' % (round(d / 10) * 10, _dir(a[2], a[3], lat, lon), city)
+_TOWNS = None
+def town_words(lat, lon):
+    """The town under the plane, for the line on the follow screen. A big city counts from farther away than a small town. Far from everything: '' and the airport cities are used."""
+    global _TOWNS
+    import math
+    if _TOWNS is None:
+        _TOWNS = {}
+        try:
+            j = json.load(open(os.path.join(HERE, 'tracker', 'data', 'towns.json'), encoding='utf-8'))
+            for n, r, a, o, p in j['towns']: _TOWNS.setdefault((math.floor(a), math.floor(o)), []).append((n, j['regions'][r], a, o, p))
+        except Exception: pass
+    best = None; span = 1 if abs(lat) < 60 else 2
+    for i in (-1, 0, 1):
+        for k in range(-span, span + 1):
+            for n, r, a, o, p in _TOWNS.get((math.floor(lat) + i, (math.floor(lon) + k + 180) % 360 - 180), ()):
+                d = _mi(lat, lon, a, o); rad = min(9, 1.5 + math.sqrt(p * 1000) / 60)
+                if best is None or d / rad < best[0]: best = (d / rad, d, n, r, a, o, rad)
+    if not best or best[1] > 60: return ''
+    q, d, n, r, a, o, rad = best; name = n if r in n else n + ', ' + r
+    return 'Over ' + name if d <= max(3, rad) else '%d mi %s of %s' % (round(d), _dir(a, o, lat, lon), name)
+# small airlines that fly for the big ones: the ticket says Delta, but in the air the plane uses its own airline's name. Only the high flight numbers are flown by them
+PARTNERS = {'DAL': ('RPA', 'EDV', 'SKW'), 'AAL': ('RPA', 'ENY', 'JIA', 'PDT', 'SKW'), 'UAL': ('RPA', 'SKW', 'GJS', 'ASH', 'UCA'), 'ASA': ('QXE', 'SKW'), 'ACA': ('JZA', 'ROU')}
+PARTNER_IATA = {'YX': 'RPA', '9E': 'EDV', 'OO': 'SKW', 'MQ': 'ENY', 'OH': 'JIA', 'PT': 'PDT', 'G7': 'GJS', 'YV': 'ASH', 'C5': 'UCA', 'QX': 'QXE'}
+def with_partners(big, num):
+    n = int(re.match(r'\d+', num).group()); own = [big + num]
+    if big not in PARTNERS or n < (1500 if big in ('ASA', 'ACA') else 2900): return own
+    return [p + num for p in PARTNERS[big]] + own
+def pick_far(hits, waited):
+    """Two airlines can use the same number. The one closest to New York is taken; one that is far away only after 3 minutes of looking."""
+    hits = sorted(((_mi(40.64, -73.78, a['lat'], a['lon']), code, a) for code, a in hits), key=lambda h: h[0])
+    if not hits or (hits[0][0] > 700 and waited < 180): return None, None
+    return hits[0][1], hits[0][2]
 def flight_codes(q):
     q = ''.join(c for c in q.upper() if c.isalnum())
     import re
     m = re.match(r'^([A-Z]{3})(\d{1,4}[A-Z]?)$', q)
-    if m: return [q]
+    if m: return with_partners(m.group(1), m.group(2).lstrip('0') or '0') if m.group(1) in PARTNERS else [q]
     m = re.match(r'^([A-Z0-9]{2})(\d{1,4}[A-Z]?)$', q)
     if m:
-        out = [ic + m.group(2).lstrip('0') for ic in _iata_to_icao(m.group(1))]
+        num = m.group(2).lstrip('0') or '0'
+        if m.group(1) in PARTNER_IATA: return [PARTNER_IATA[m.group(1)] + num]
+        big = next((ic for ic in _iata_to_icao(m.group(1)) if ic in PARTNERS), None)
+        if big: return with_partners(big, num)
+        out = [ic + num for ic in _iata_to_icao(m.group(1))]
         return out[:6]
     return [q] if 3 <= len(q) <= 8 else []
 def track_save():
@@ -915,6 +972,75 @@ def _event(txt):
     ev.append({'t': time.time(), 'txt': txt}); del ev[:-8]
 def _ac_list(body):
     j = json.loads(body); return j.get('ac') or j.get('aircraft') or []
+OPENSKY = os.environ.get('JUMBO_OPENSKY', 'https://opensky-network.org/api/')
+def this_trip(P):
+    """Only the part since the last takeoff. P = [time, lat, lon, on the ground]."""
+    P = sorted(P, key=lambda p: p[0]); k = 0
+    for i in range(len(P)):
+        if P[i][3] or (i and P[i][0] - P[i - 1][0] > 2400 and _mi(P[i][1], P[i][2], P[i - 1][1], P[i - 1][2]) < 40): k = i
+    return P[k:]
+def merge_path(own, old):
+    """Fills in what the Pi did not see itself. own = [lat, lon, time]."""
+    own = [p for p in own if len(p) > 2]; T = [p[2] for p in own]; out = list(own)
+    for t, la, lo, g in old:
+        if min([abs(t - x) for x in T] or [1e9]) > 45: out.append([round(la, 3), round(lo, 3), round(t)])
+    out.sort(key=lambda p: p[2]); r = []
+    for p in out:
+        if not r or _mi(r[-1][0], r[-1][1], p[0], p[1]) > .5: r.append(p)
+    while len(r) > 700: del r[1:-1:2]
+    return r
+def track_history():
+    """Where the followed plane was before: from the Pi's own memory, and from OpenSky (free, no account, 100 questions a day)."""
+    now = time.time()
+    with TRACK_LOCK:
+        L = TRACK.get('last')
+        if not TRACK.get('q') or not L or L['ground'] or TRACK.get('landed_at') or now < TRACK.get('hist_at', 0): return
+        hx, cs, n = TRACK['hex'], TRACK.get('cs'), TRACK.get('hist_n', 0) + 1
+        TRACK['hist_n'] = n; TRACK['hist_at'] = now + (90 if n < 4 else 300 if n < 8 else 900)
+    with SEEN_LOCK: old = this_trip([list(p) for p in SEEN_AIR.get(hx, [])])
+    sky = []
+    try:
+        c, b = _air_get(OPENSKY + 'tracks/all?icao24=%s&time=0' % hx, 'sky', 2.0)
+        if c == 200: sky = this_trip([[p[0], p[1], p[2], 1 if p[5] else 0] for p in (json.loads(b).get('path') or []) if p[1] is not None and p[2] is not None and now - p[0] < 20 * 3600])
+    except Exception: pass
+    if sky and _mi(sky[-1][1], sky[-1][2], L['lat'], L['lon']) > 60 + 11 * max(0, L['t'] - sky[-1][0]) / 60: sky = []   # an older trip, not this one
+    with TRACK_LOCK:
+        if TRACK.get('hex') != hx or TRACK.get('cs') != cs or TRACK.get('landed_at'): return
+        TRACK['path'] = merge_path(TRACK.get('path', []), sorted(old + sky, key=lambda p: p[0])); r = (TRACK.get('route') or {}).get('from')
+        if sky and TRACK['path'] and r and r.get('lat') is not None and _mi(TRACK['path'][0][0], TRACK['path'][0][1], r['lat'], r['lon']) < 12: TRACK['hist_at'] = now + 1800   # complete
+        track_save()
+def _off(last, c):
+    """How many degrees the plane's nose points away from a city."""
+    r = math.radians; a1, o1, a2, o2 = last['lat'], last['lon'], c['lat'], c['lon']
+    b = math.degrees(math.atan2(math.sin(r(o2 - o1)) * math.cos(r(a2)), math.cos(r(a1)) * math.sin(r(a2)) - math.sin(r(a1)) * math.cos(r(a2)) * math.cos(r(o2 - o1))))
+    return abs((b - (last.get('trk') or 0) + 540) % 360 - 180)
+def _turn_round():
+    """The route list only knows one direction for a flight number. When the plane leaves from the city it was supposed to land in, turn the route around."""
+    r = TRACK.get('route') or {}
+    if not (r.get('from') and r.get('to')): return
+    r['from'], r['to'] = r['to'], r['from']; TRACK['turned'] = True
+    for k in ('landed_at', 'back', 'lastcity', 'hist_at', 'hist_n'): TRACK.pop(k, None)
+    f = r['from']; pts = TRACK.get('path', []); near = max([i for i, p in enumerate(pts) if _mi(p[0], p[1], f['lat'], f['lon']) < 12] or [-1])
+    TRACK['path'] = pts[near:] if near >= 0 else pts     # the line starts over at the city it left from
+def _leg_check(last, prev, now):
+    """Is the plane really flying toward the city in the route? Returns True when it has landed there."""
+    r = TRACK.get('route') or {}; f, d = r.get('from'), r.get('to')
+    if not (f and d and f.get('lat') is not None and d.get('lat') is not None): return False
+    dto = _mi(last['lat'], last['lon'], d['lat'], d['lon']); dfr = _mi(last['lat'], last['lon'], f['lat'], f['lon']); g = last['ground']; far = _mi(f['lat'], f['lon'], d['lat'], d['lon']) > 40
+    if not g and last['alt'] > 3000: TRACK['flew'] = True
+    if TRACK.get('landed_at'):
+        if not g and ((last['alt'] > 1800 and last['vr'] > 300) or last['alt'] > 6000) and now - TRACK['landed_at'] > 120: TRACK['flew'] = True; _turn_round(); _event('Took off again'); return False   # the next trip of the same plane
+        return True
+    if not far: return bool(TRACK.get('flew')) and g and dto < 12
+    if not TRACK.get('flew') or (not g and last['alt'] < 12000 and last['vr'] > 500):
+        # standing at, or climbing out of, the city it was supposed to land in: it is going the other way
+        if dto < 25 and dfr > dto + 15 and (g or last['vr'] > 500) and not (g and TRACK.get('flew')): _turn_round(); return False
+    # flying straight at the city it was supposed to come from, for a minute: the other way too
+    if not g and dfr > 15 and dto > 10 and (last['alt'] > 8000 or (last['vr'] > 500 and last['alt'] > 4000)) and _off(last, f) < 40 and _off(last, d) > 130:
+        TRACK['back'] = TRACK.get('back', 0) + 1
+        if TRACK['back'] >= (2 if last['vr'] > 500 else 4): TRACK['back'] = 0; _turn_round(); return False
+    else: TRACK['back'] = 0
+    return bool(TRACK.get('flew')) and dto < 12 and (g or (last['alt'] < 1500 and last['gs'] < 170 and last['vr'] < 200))
 def track_poll_once():
     with TRACK_LOCK:
         if not TRACK.get('q'): return
@@ -925,11 +1051,18 @@ def track_poll_once():
             c, b = _air_get(ADSBFI + 'v2/hex/' + hexid, 'fi', 1.0)
             if c == 200: ac = next((a for a in _ac_list(b) if a.get('lat') is not None), None)
         if not ac:
+            hits = []; many = not cs and codes[-1][:3] in PARTNERS and len(codes) > 1
             for code in ([cs] if cs else codes):
                 c, b = _air_get(ADSBFI + 'v2/callsign/' + code, 'fi', 1.0)
                 if c == 200:
-                    ac = next((a for a in _ac_list(b) if a.get('lat') is not None), None)
-                    if ac: cs = code; break
+                    a = next((a for a in _ac_list(b) if a.get('lat') is not None and a.get('lon') is not None), None)
+                    if a:
+                        hits.append((code, a))
+                        if not many: break
+            if hits:
+                if many: code, ac = pick_far(hits, time.time() - TRACK.get('set', 0))
+                else: code, ac = hits[0]
+                if ac: cs = code
     except Exception:
         return
     now = time.time()
@@ -938,25 +1071,29 @@ def track_poll_once():
         if ac:
             first = not TRACK.get('hex')
             TRACK['hex'] = (ac.get('hex') or '').lower().lstrip('~'); TRACK['cs'] = cs
+            if codes[-1][:3] in PARTNERS and cs[:3] != codes[-1][:3]: TRACK['brand'] = codes[-1][:3]   # sold as Delta, flown by a partner
             ground = ac.get('alt_baro') == 'ground'
             alt = 0 if ground else (ac.get('alt_baro') or ac.get('alt_geom') or 0)
             last = {'lat': ac['lat'], 'lon': ac['lon'], 'alt': alt, 'gs': ac.get('gs') or 0, 'trk': ac.get('track') or 0, 'vr': ac.get('baro_rate') or ac.get('geom_rate') or 0,
                     'ground': ground, 'type': ac.get('t') or '', 'reg': ac.get('r') or '', 't': now - (ac.get('seen_pos') or 0)}
             prev = TRACK.get('last'); TRACK['last'] = last; TRACK['seen'] = now
             pt = TRACK.setdefault('path', [])   # where it has been, for the line on the map
-            if not ground and (not pt or _mi(pt[-1][0], pt[-1][1], last['lat'], last['lon']) > 2): pt.append([round(last['lat'], 3), round(last['lon'], 3)])
+            if not ground and (not pt or _mi(pt[-1][0], pt[-1][1], last['lat'], last['lon']) > 2): pt.append([round(last['lat'], 3), round(last['lon'], 3), round(last['t'])])
             if len(pt) > 600: del pt[1:-1:2]
             if first: _event('Found the plane' + (' at the gate' if ground else ''))
             if prev and prev.get('ground') and not ground and last['alt'] > 300: _event('Took off')
-            if prev and TRACK.get('state') == 'lost': _event('Back in range')
+            if prev and TRACK.get('state') == 'lost': _event('Back in range'); TRACK['hist_at'] = 0
             w = where_words(last['lat'], last['lon'])
             if not ground and w:
-                TRACK['where'] = w
+                if now - TRACK.get('where_at', 0) > 52: TRACK['where'] = town_words(last['lat'], last['lon']) or w; TRACK['where_at'] = now   # a new town about once a minute
                 if w.startswith(('Over ', 'Near ')):
                     city = w.split(' ', 1)[1]
                     if city != TRACK.get('lastcity'): TRACK['lastcity'] = city; _event('Passing ' + city)
-            r = TRACK.get('route'); d = r and r.get('to')
-            if d and (ground or (alt < 1500 and last['gs'] < 170)) and _mi(last['lat'], last['lon'], d['lat'], d['lon']) < 12:
+            # the plane has a new flight number: it is on its next trip
+            fl = ''.join(ch for ch in str(ac.get('flight') or '').upper() if ch.isalnum())
+            if fl and prev and cs and fl != cs and not TRACK.get('landed_at') and re.fullmatch(r'[A-Z]{3}\d{1,4}[A-Z]?', fl): TRACK['cs'] = fl; TRACK['route'] = None; TRACK['path'] = []; TRACK['hist_at'] = 0; TRACK['hist_n'] = 0; TRACK.pop('brand', None) if fl[:3] != cs[:3] else None
+            r = TRACK.get('route'); landed = _leg_check(last, prev, now); d = (TRACK.get('route') or {}).get('to')
+            if landed:
                 if TRACK.get('state') != 'landed':
                     _event('Landed in ' + (d.get('city') or d.get('code')))
                     try:
@@ -993,20 +1130,29 @@ def track_state():
         t['flown'] = a; t['left'] = b; t['prog'] = 0 if L.get('ground') and t.get('state') != 'landed' else (100 if t.get('state') == 'landed' else round(100 * a / max(1, a + b)))
         mph = (L.get('gs') or 0) * 1.15078
         fa = fa_eta(t.get('cs')) if t.get('state') == 'air' and t.get('cs') else None
-        if fa and _iso(fa.get('on')):
+        if fa and fa.get('from') == r['to'].get('code') and fa.get('to') == r['from'].get('code') and fa.get('to'):   # FlightAware says it goes the other way
+            with TRACK_LOCK: _turn_round(); track_save()
+        elif fa and _iso(fa.get('on')):
             t['eta'] = _iso(fa['on']); t['eta_src'] = 'FlightAware'
         elif t.get('state') == 'air' and mph > 60:
             alt = L.get('alt') or 0
             cruise = mph if alt >= 20000 else (max(mph, 500) if b > 300 else mph)  # just after takeoff the plane is still slow
             hours = max(0, b - 100) / cruise + min(b, 100) / min(max(mph, 180), 300)
             t['eta'] = time.time() + hours * 3600
+    elif L and t.get('cs') and t.get('state') == 'air' and not (r.get('to') and r['to'].get('lat') is not None):
+        fa = fa_eta(t['cs'])
+        if fa and fa.get('from') and fa.get('to'):
+            def ap(c): return next(({'code': a[0], 'city': a[4], 'lat': a[2], 'lon': a[3]} for a in _airports() if c in (a[0], a[1])), None)
+            f, d = ap(fa['from']), ap(fa['to'])
+            if f and d:
+                with TRACK_LOCK: TRACK['route'] = {'from': f, 'to': d, 'airline': r.get('airline'), 'num': r.get('num') or ''}; track_save()
     t['now'] = time.time()
     return t
 def track_loop():
     while True:
         try:
             on = bool(TRACK.get('q'))
-            if on: track_poll_once()
+            if on: track_poll_once(); track_history()
         except Exception:
             pass
         time.sleep(15 if TRACK.get('q') else 3)

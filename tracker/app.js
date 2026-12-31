@@ -1201,10 +1201,12 @@ async function folSet(q){try{const r=await fetch('/track/set',{method:'POST',hea
   const j=await r.json();if(!r.ok){folMsg=j.error||'That did not work.';render();return}FOL=j;FOLV='map';fmClose=false;fmUser=0;fmKey='';folTyped='';folMsg='';showSet=false;render()}catch(e){folMsg='Could not reach the jumbotron helper.';render()}}
 async function folClear(){try{await fetch('/track/clear',{method:'POST',headers:{'Accept':'application/json'}})}catch(e){}FOL={on:false};showSet=false;render();poll()}
 setInterval(folPoll,10000);
+// sold by Delta, flown by a partner airline: show the name and number on the ticket
+const folBrand=t=>({DAL:'Delta Connection',AAL:'American Eagle',UAL:'United Express',ASA:'Alaska Airlines',ACA:'Air Canada'})[t.brand]||'',folNum=t=>{const n=t.brand?((airlineByIcao(t.brand)||{}).iata||t.brand)+(t.cs||'').slice(3):(t.route&&t.route.num)||'';return n?n.slice(0,2)+' '+n.slice(2):''};
 function renderFollow(){
   const t=FOL,r=t.route||{},L=t.last,fr=r.from,to=r.to,st=t.state;
-  const pfx=(t.cs||'').slice(0,3),cat=airlineByIcao(pfx);
-  const f={code:(cat&&cat.iata)||pfx.slice(0,2)||'?',cat,al:r.airline||(cat&&cat.name)||''};
+  const pfx=(t.cs||'').slice(0,3),cat=airlineByIcao(t.brand||pfx),own=folBrand(t);
+  const f={code:(cat&&cat.iata)||pfx.slice(0,2)||'?',cat,al:own||r.airline||(cat&&cat.name)||''};
   const big={searching:'Looking for the plane',gate:'At the gate',air:t.where||'In the air',lost:'Out of tracker range',landed:'Landed'+(to?' in '+(to.city||to.code):'')}[st]||'';
   const small={searching:'It shows up once the plane turns on its tracker, usually at the gate or when it takes off. Checking every 15 seconds.',
    gate:fr?'Waiting to leave '+(fr.city||fr.code):'Waiting to leave',air:L&&L.vr>500?'Climbing':L&&L.vr<-500?'Heading down':'Cruising',
@@ -1218,7 +1220,7 @@ function renderFollow(){
   ${cat?logoHTML(f,110):''}
   <div style="flex:1;min-width:0">
    <div style="display:flex;font-family:'Barlow Condensed';font-weight:700;font-size:19px;letter-spacing:1px"><span style="background:#f47a2a;padding:5px 12px">FOLLOWING</span><span style="background:#fff;color:#071634;padding:5px 12px">${esc(t.q)}</span><span style="padding:5px 12px;color:#b9c6e4">${clock()}</span></div>
-   <div style="font-family:'Barlow Condensed';font-weight:800;font-size:44px;line-height:1.05;text-transform:uppercase;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.al||t.cs||t.q)}${r.num?' <span style="color:#f47a2a">'+esc(r.num.slice(0,2)+' '+r.num.slice(2))+'</span>':''}</div>
+   <div style="font-family:'Barlow Condensed';font-weight:800;font-size:44px;line-height:1.05;text-transform:uppercase;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.al||t.cs||t.q)}${folNum(t)?' <span style="color:#f47a2a">'+esc(folNum(t))+'</span>':''}</div>
   </div>
  </div>
  <div style="position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:24px;margin-top:22px">
@@ -1239,7 +1241,7 @@ function renderFollow(){
  <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+btns(st==='landed'?'':'<button class="sbtn" data-act="folmap">Map</button>');
 }
 
-/* ---------- the followed flight on a map: solid = already flown, dotted = still to go ---------- */
+/* ---------- the followed flight on a map: solid orange = where it flew, orange dots = the direct way to where it lands ---------- */
 let FOLV='map',FM=null,fmLay=null,fmPl=null,fmClose=false,fmUser=0,fmKey='',folAt=0,fmAuto=false;
 const fmap=document.createElement('div');fmap.id='fmap';fmap.style.cssText='position:absolute;inset:0;background:#06101f;display:none;z-index:1';$('map').after(fmap);
 function fmInit(){if(FM)return;FM=L.map(fmap,{zoomControl:false,attributionControl:true,minZoom:2,maxZoom:15,zoomSnap:0,doubleClickZoom:true,preferCanvas:true}).setView([home().lat,home().lon],7);FM.attributionControl.setPrefix(false).setPosition('topright');
@@ -1256,16 +1258,16 @@ function fmPos(){const t=FOL,l=t&&t.last;if(!l)return null;const age=t.now-l.t+(
 function fmData(){const t=FOL,r=t.route||{},ok=a=>a&&a.lat!=null&&a.lon!=null?[+a.lat,+a.lon]:null;let F=ok(r.from),T=ok(r.to),P=fmPos();const c=F?F[1]:P?P[1]:home().lon;if(F)F=fmNear(F,c);if(P)P=fmNear(P,c);if(T)T=fmNear(T,P?P[1]:c);return {F,T,P,c}}
 function fmFit(){if(!FM)return;const {F,T,P}=fmData();fmAuto=true;if(fmClose&&P)FM.setView(P,Math.max(8,Math.min(10,FM.getZoom()<8?8:FM.getZoom())),{animate:false});
   else{const B=[F,T,P].filter(Boolean);if(F&&T)B.push(...fmRun(fmArc(F,T),F[1]));if(B.length>1)FM.fitBounds(L.latLngBounds(B),{paddingTopLeft:[70,120],paddingBottomRight:[70,150],maxZoom:10,animate:false});else if(P)FM.setView(P,8,{animate:false});else FM.setView([home().lat,home().lon],7,{animate:false})}fmAuto=false}
-function fmDraw(){const t=FOL,{F,T,P}=fmData(),far=t.state==='lost';fmLay.clearLayers();const line=(A,o)=>{if(A.length<2)return;L.polyline(A,{color:'#04102a',weight:(o.weight||5)+4,opacity:.55,interactive:false}).addTo(fmLay);L.polyline(A,{interactive:false,...o}).addTo(fmLay)},dots=A=>{if(A.length>1)L.polyline(A,{color:'#fff',weight:4,opacity:.95,dashArray:'1 11',lineCap:'round',interactive:false}).addTo(fmLay)};
+function fmDraw(){const t=FOL,{F,T,P}=fmData(),far=t.state==='lost';fmLay.clearLayers();const line=(A,o)=>{if(A.length<2)return;L.polyline(A,{color:'#04102a',weight:(o.weight||5)+4,opacity:.55,interactive:false}).addTo(fmLay);L.polyline(A,{interactive:false,...o}).addTo(fmLay)},dots=(A,c='#ff9a4d')=>{if(A.length>1)L.polyline(A,{color:c,weight:4,opacity:.95,dashArray:'1 11',lineCap:'round',interactive:false}).addTo(fmLay)};
   if(P){const pts=t.path||[];let cur=F?F[1]:P[1],run=[];
-    if(F){if(!pts.length)run=fmRun(fmArc(F,P),cur);else{const p0=[pts[0][0],pts[0][1]];run=miles({lat:F[0],lon:F[1]},{lat:p0[0],lon:p0[1]})>3?fmRun(fmArc(F,p0),cur):[F]}cur=run[run.length-1][1]}
+    if(F){const p0=pts.length?[pts[0][0],pts[0][1]]:P,gap=miles({lat:F[0],lon:F[1]},{lat:p0[0],lon:p0[1]});if(gap>12)dots(fmRun(fmArc(F,p0),cur));else if(!t.last.ground)run=[F]}   // the part before the Pi was watching: dots until the real path is known
     for(const p of pts){const q=fmNear([p[0],p[1]],cur);cur=q[1];run.push(q)}if(!t.last.ground||pts.length)run.push(fmNear(P,cur));line(run,{color:'#f47a2a',weight:5,opacity:1});if(T)dots(fmRun(fmArc(P,T),P[1]))}
   else if(F&&T)dots(fmRun(fmArc(F,T),F[1]));
   const r=t.route||{};for(const [p,a] of [[F,r.from],[T,r.to]])if(p)L.marker(p,{interactive:false,keyboard:false,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-8px;top:-8px;width:16px;height:16px;box-sizing:border-box;border:4px solid #fff;background:#0b2350;border-radius:50%"></div><div style="position:absolute;top:13px;left:0;transform:translateX(-50%);background:#071634;color:#fff;padding:3px 10px;white-space:nowrap;font:800 20px 'Barlow Condensed'">${esc(a.city||a.code)}</div>`})}).addTo(fmLay);
   fmPl=P?L.marker(P,{interactive:false,keyboard:false,zIndexOffset:900,icon:L.divIcon({className:'pm',iconSize:[0,0],html:`<div style="position:absolute;left:-29px;top:-29px;filter:drop-shadow(0 2px 3px #000);opacity:${far?.6:1}">${arrowSvg(t.last.trk||0,'#fff',58)}</div>`})}).addTo(fmLay):null}
 function renderFolMap(){const t=FOL,r=t.route||{},l=t.last,st=t.state;fmap.style.display='block';fmInit();FM.invalidateSize(false);const key=[t.set,!!l,r.from&&r.from.code,r.to&&r.to.code].join();if(key!==fmKey){fmKey=key;fmFit()}fmDraw();
-  const pfx=(t.cs||'').slice(0,3),cat=airlineByIcao(pfx),nm=r.airline||(cat&&cat.name)||t.cs||t.q,num=r.num?r.num.slice(0,2)+' '+r.num.slice(2):'';
-  const big={searching:'Looking for the plane',gate:'On the ground'+(r.from?' in '+(r.from.city||r.from.code):''),air:t.where||'In the air',lost:'Last seen '+(t.seen?hhmm(t.seen*1000):'')}[st]||'',small={searching:'It shows up when its tracker turns on, at the gate or at takeoff.',lost:'No tracker can hear it right now. Normal over the ocean.'}[st]||'';
+  const pfx=(t.cs||'').slice(0,3),cat=airlineByIcao(t.brand||pfx),nm=folBrand(t)||r.airline||(cat&&cat.name)||t.cs||t.q,num=folNum(t);
+  const big={searching:'Looking for the plane',gate:'On the ground'+(r.from?' in '+(r.from.city||r.from.code):''),air:t.where||'In the air',lost:'Last seen '+(t.seen?hhmm(t.seen*1000):'')}[st]||'',small={searching:t.now-t.set>150?'Already flying? Type the callsign from Flightradar24, like RPA5812.':'It shows up when its tracker turns on, at the gate or at takeoff.',lost:'No tracker can hear it right now. Normal over the ocean.'}[st]||'';
   const left=t.eta?Math.max(0,t.eta-t.now):null,lt=left==null?'—':left>=3600?Math.floor(left/3600)+' H '+String(Math.floor(left%3600/60)).padStart(2,'0')+' M':Math.round(left/60)+' MIN',cell=(k,v)=>`<div style="min-width:0"><div style="font:700 15px 'Barlow Condensed';letter-spacing:1.5px;color:#b9c6e4">${k}</div><div style="font:800 30px 'Barlow Condensed';line-height:1.1;white-space:nowrap">${esc(v)}</div></div>`;
   view.innerHTML=`<div class="mapui"><div style="position:absolute;left:16px;top:14px;background:rgba(7,22,52,.93);border-left:8px solid #f47a2a;padding:8px 18px 10px;color:#fff;max-width:620px;pointer-events:none"><div style="font:800 32px 'Barlow Condensed';line-height:1.1;text-transform:uppercase;white-space:nowrap">${esc(nm)}${num?` <span style="color:#f47a2a">${esc(num)}</span>`:''}</div><div style="font:700 21px 'Barlow Condensed';margin-top:2px">${esc(big)}</div>${small?`<div style="font-size:15px;color:#b9c6e4;margin-top:2px">${small}</div>`:''}</div>
    <div style="position:absolute;left:0;right:0;bottom:0;height:88px;background:rgba(7,22,52,.93);border-top:4px solid #f47a2a;color:#fff;display:flex;align-items:center;gap:34px;padding:0 16px 0 24px;box-sizing:border-box">${cell('HEIGHT',l?(l.ground?'GROUND':U.alt(l.alt)):'—')}${cell('SPEED',l&&!l.ground?U.spd(l.gs):'—')}${cell('LANDS',t.eta?hhmm(t.eta*1000):'—')}${cell('TIME LEFT',st==='air'?lt:'—')}</div>${btns(`${l?`<button class="sbtn" data-act="foltrip">${fmClose?'Whole trip':'Close up'}</button>`:''}<button class="sbtn" data-act="folcard">▣ Card</button>`)}</div>`;
