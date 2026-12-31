@@ -160,7 +160,7 @@ ADSBDB = os.environ.get('JUMBO_ADSBDB', 'https://api.adsbdb.com/v0/')
 LOGO_CDN = os.environ.get('JUMBO_LOGOS', 'https://cdn.jsdelivr.net/npm/soaring-symbols@0.6.6/dist/airlines/')
 PHOTO_HOSTS = tuple(os.environ.get('JUMBO_PHOTO_HOSTS', 'airport-data.com').split(','))
 LOGO_DIR = os.path.join(HERE, 'tracker_cache', 'logos')
-AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0, 'geo_next': 0.0, 'geo_pause': 0.0, 'sky_next': 0.0, 'sky_pause': 0.0}
+AIR = {'fi_next': 0.0, 'fi_pause': 0.0, 'db_next': 0.0, 'db_pause': 0.0, 'ps_next': 0.0, 'ps_pause': 0.0, 'geo_next': 0.0, 'geo_pause': 0.0, 'sky_next': 0.0, 'sky_pause': 0.0, 'vrs_next': 0.0, 'vrs_pause': 0.0}
 # Plane photos: Planespotters.net public photo API (photographer named on screen, photo links to its page, picture loaded straight from Planespotters by the screen)
 PLANESPOTTERS = os.environ.get('JUMBO_PS', 'https://api.planespotters.net/pub/photos/hex/')
 PS_AGENT = 'KannerKreationsJumbotron/5 (home flight display; +https://api.github.com/repositories/1501117726)'
@@ -1043,7 +1043,7 @@ def _turn_round(T):
     r = T.get('route') or {}
     if not (r.get('from') and r.get('to')): return
     r['from'], r['to'] = r['to'], r['from']; T['turned'] = True
-    for k in ('landed_at', 'ground_ok', 'land_on', 'sure', 'p0', 'back', 'lastcity', 'hist_at', 'hist_n'): T.pop(k, None)
+    for k in ('landed_at', 'ground_ok', 'gnd', 'land_on', 'sure', 'p0', 'back', 'lastcity', 'hist_at', 'hist_n'): T.pop(k, None)
     f = r['from']; pts = T.get('path', []); near = max([i for i, p in enumerate(pts) if _mi(p[0], p[1], f['lat'], f['lon']) < 12] or [-1])
     T['path'] = pts[near:] if near >= 0 else pts     # the line starts over at the city it left from
 def _leg_check(T, last, prev, now):
@@ -1091,6 +1091,41 @@ def _leg_check(T, last, prev, now):
         T['back'] = [w, now] if w != o[0] else o
         if w and now - T['back'][1] >= (25 if w == 'up' else 40): _turn_round(T); return False
     return bool(T.get('flew')) and down
+VRS = 'https://vrs-standing-data.adsb.lol/routes/'   # a second free list of routes (Virtual Radar Server standing data, public domain)
+def route_fit(f, t, L, gnd=None):
+    """How many miles out of the way the plane is for this route. Under 0 = it stands at one of its two airports, None = this route cannot be right."""
+    a, b, D = _mi(L['lat'], L['lon'], f['lat'], f['lon']), _mi(L['lat'], L['lon'], t['lat'], t['lon']), _mi(f['lat'], f['lon'], t['lat'], t['lon'])
+    if gnd and min(_mi(gnd[0], gnd[1], f['lat'], f['lon']), _mi(gnd[0], gnd[1], t['lat'], t['lon'])) > 12: return None   # it took off somewhere else
+    if L['ground']: return -2 if a < 12 else -1 if b < 12 else None
+    x = a + b - D
+    return x if x < max(50, .15 * D) else None
+def pick_route(hx, cs, L, gnd=None):
+    """Both free lists can be out of date, so the answer has to fit where the plane really is."""
+    legs = []; air = num = None; ok = False
+    try:
+        c, b = _air_get(VRS + cs[:2] + '/' + cs + '.json', 'vrs', 1.0)
+        if c == 200:
+            A = [{'code': a.get('iata') or a.get('icao'), 'city': a.get('location') or a.get('name'), 'lat': a.get('lat'), 'lon': a.get('lon'), 'elev': a.get('alt_feet')} for a in json.loads(b).get('_airports') or []]
+            legs += list(zip(A, A[1:]))
+        ok = c in (200, 404)
+    except Exception: pass
+    try:
+        fr = json.loads(air_info({'hex': [hx], 'cs': [cs]})).get('flightroute') or {}; ok = True
+        def ap(a): return a and {'code': a.get('iata_code') or a.get('icao_code'), 'city': a.get('municipality') or a.get('name'), 'lat': a.get('latitude'), 'lon': a.get('longitude'), 'elev': a.get('elevation')}
+        air = (fr.get('airline') or {}).get('name'); num = fr.get('callsign_iata'); o, d = ap(fr.get('origin')), ap(fr.get('destination'))
+        if o and d: legs.append((o, d))
+    except Exception: pass
+    if not ok: return None   # no answer from either list: ask again later
+    legs = [(o, d) for o, d in legs if None not in (o['lat'], o['lon'], d['lat'], d['lon'])]; best = None
+    for o, d in legs:
+        x = route_fit(o, d, L, gnd)
+        if x is not None and (best is None or min(x, 0) < min(best[0], 0)): best = (x, o, d)   # the first one that fits, but one that starts here is better
+    out = {'from': None, 'to': None, 'airline': air, 'num': num or ''}
+    if best: out['from'], out['to'] = dict(best[1]), dict(best[2])
+    elif gnd:   # not on any list: at least the airport where it stood
+        a = min(_airports(), key=lambda a: abs(a[2] - gnd[0]) + abs(a[3] - gnd[1]), default=None)
+        if a and _mi(a[2], a[3], gnd[0], gnd[1]) < 8: out['from'] = {'code': a[0] or a[1], 'city': a[4], 'lat': a[2], 'lon': a[3]}
+    return out
 def _landed(T, now):
     if T.get('state') != 'landed':
         d = (T.get('route') or {}).get('to') or {}; _event(T, 'Landed in ' + (d.get('city') or d.get('code') or ''))
@@ -1153,7 +1188,7 @@ def track_poll_once(T):
             # the plane has a new flight number: it is on its next trip
             fl = ''.join(ch for ch in str(ac.get('flight') or '').upper() if ch.isalnum())
             new = fl and prev and cs and fl != cs and not T.get('landed_at') and re.fullmatch(r'[A-Z]{3}\d{1,4}[A-Z]?', fl); again = new and T.get('newcs') == fl; T['newcs'] = fl if new else ''   # heard twice: one bad message is not enough
-            if again: T['cs'] = fl; [T.pop(k, None) for k in ('sure', 'p0', 'back')]; T['route'] = None; T['path'] = []; T['hist_at'] = 0; T['hist_n'] = 0; T.pop('brand', None) if fl[:3] != cs[:3] else None
+            if again: T['cs'] = fl; [T.pop(k, None) for k in ('sure', 'p0', 'back', 'rv', 'gnd')]; T['route'] = None; T['path'] = []; T['hist_at'] = 0; T['hist_n'] = 0; T.pop('brand', None) if fl[:3] != cs[:3] else None
             r = T.get('route'); landed = _leg_check(T, last, prev, now); d = (T.get('route') or {}).get('to')
             if landed:
                 _landed(T, now)
@@ -1167,7 +1202,12 @@ def track_poll_once(T):
                 _landed(T, now)
             elif T.get('last') and T.get('state') in ('air',) and now - T.get('seen', 0) > 300:
                 T['state'] = 'lost'; _event(T, 'Out of range of the plane trackers (often over the ocean)')
-        need_route = T.get('hex') and not T.get('route') and T.get('cs')
+        need_route = False; L0 = dict(T.get('last') or {})
+        if ac and T.get('cs') and L0 and not T.get('landed_at'):
+            if L0['ground'] and not T.get('flew'): T['gnd'] = [L0['lat'], L0['lon']]
+            r = T.get('route') or {}; f, d = r.get('from'), r.get('to'); fits = f and d and None not in (f.get('lat'), d.get('lat')) and route_fit(f, d, L0, T.get('gnd')) is not None
+            need_route = not T.get('rv') or (not T.get('route') and now - T['rv'] > 60) or (not fits and not T.get('sure') and now - T['rv'] > 300)
+            if need_route: T['rv'] = now
         hx, csx = T.get('hex'), T.get('cs')
         # stop following: 45 minutes after landing, or 20 hours after it was set
         if (T.get('landed_at') and now - T['landed_at'] > 2700) or now - T.get('when', T.get('set', now)) > 20 * 3600 or (T.get('when') and not T.get('hex') and now > T['when'] + 8 * 3600):
@@ -1175,12 +1215,14 @@ def track_poll_once(T):
         track_save()
     if need_route:
         try:
-            j = json.loads(air_info({'hex': [hx], 'cs': [csx]}))
-            fr = j.get('flightroute') or {}
-            def ap(a): return a and {'code': a.get('iata_code') or a.get('icao_code'), 'city': a.get('municipality') or a.get('name'), 'lat': a.get('latitude'), 'lon': a.get('longitude'), 'elev': a.get('elevation')}
-            route = {'from': ap(fr.get('origin')), 'to': ap(fr.get('destination')), 'airline': (fr.get('airline') or {}).get('name'), 'num': fr.get('callsign_iata') or ''}
+            route = pick_route(hx, csx, L0, T.get('gnd'))
             with TRACK_LOCK:
-                if T.get('q'): T['route'] = route if route['from'] and route['to'] else {'from': None, 'to': None, 'airline': route['airline'], 'num': route['num']}; track_save()
+                if route and T.get('q') and T.get('cs') == csx:
+                    ends = lambda r: {(r.get(k) or {}).get('code') for k in ('from', 'to')}
+                    if not T.get('route') or ends(route) != ends(T['route']):   # the same two cities: the direction it already knows stays
+                        T['route'] = route
+                        for k in ('sure', 'p0', 'back', 'hist_at', 'hist_n'): T.pop(k, None)
+                    track_save()
         except Exception:
             pass
 def one_state(T, lite=False):

@@ -1247,7 +1247,7 @@ function renderFollow(){
   <div style="background:rgba(255,255,255,.07);border-top:4px solid #fff;padding:8px 12px;font-family:'Barlow';font-size:13px;line-height:1.45"><div style="font-family:'Barlow Condensed';font-size:15px;letter-spacing:1.5px;color:#b9c6e4;font-weight:700">UPDATES</div>
    ${ev.length?ev.map(e=>`<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b style="color:#f47a2a">${hhmm(e.t*1000)}</b> ${esc(e.txt)}</div>`).join(''):'<div style="color:#8d98ab">None yet</div>'}</div>
  </div>
- <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+(FOLS.length>1?`<div style="position:absolute;right:20px;top:18px;display:flex;gap:8px;z-index:6">${folChips()}</div>`:'')+btns(st==='landed'?'':'<button class="sbtn" data-act="folmap">Map</button>');
+ <div class="credit">Live position: <a href="https://adsb.fi">adsb.fi</a> · route: adsbdb.com, VRS standing data</div>${st==='landed'&&t.landed_at&&t.now-t.landed_at<60?`<div class="landed-flash"><div>LANDED</div><span>${esc(to?(to.city||to.code):'')}</span></div>`:''}</div>`+(FOLS.length>1?`<div style="position:absolute;right:20px;top:18px;display:flex;gap:8px;z-index:6">${folChips()}</div>`:'')+btns(st==='landed'?'':'<button class="sbtn" data-act="folmap">Map</button>');
 }
 
 /* ---------- the followed flight on a map: solid orange = where it flew, orange dots = the direct way to where it lands ---------- */
