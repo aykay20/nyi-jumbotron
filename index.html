@@ -1616,7 +1616,7 @@ const MORE_ITEMS=()=>[[TEST?'Stop test game':'Test game',()=>{TEST?stopTest():st
  ['Reset control code',()=>{const done=()=>showCard('m-reset',7,t=>waitCard(t,'CONTROL CODE RESET','MAKE A NEW ONE ON YOUR PHONE OR COMPUTER')),go=c=>lkPost('/auth/reset',{code:c}).then(j=>{if(j.ok)done();return j.err;});
   fetch('/lock',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(j.set)lkPad('ENTER YOUR LOCK CODE',go);else go('');}).catch(()=>{});}]];
 const MENU_ITEMS=()=>[A_SCORES,A_STAND,['Game stats ▸',STATS_ITEMS],
- ...(['next','final'].includes(S.mode)&&!TEST?[['✈ Planes',()=>{WTH_AT=0;wthSave();WPL=Date.now()+30*60e3;FT_OFF=0;}],['Weather',()=>wthOpen()],['Kosel',()=>koOpen()]]:[]),
+ ...(['next','final'].includes(S.mode)&&!TEST?[['✈ Planes',()=>pick('planes')],['Weather',()=>wthOpen()],['Kosel',()=>koOpen()]]:[]),
  [NIGHT?'☀ Night mode off':'☾ Night mode',()=>setNight(!NIGHT)],...(DEMO?[]:[['🔒 Lock',lkOn]]),['More ▸',MORE_ITEMS]];
 function showCard(name,dur,fn,before){try{before&&before();}catch(e){}clearScenes();FT_OFF=Date.now()+Math.max(dur*1000+3000,60000);play(name,dur,fn);}
 function closeMenu(){if(MENU){MENU.remove();MENU=null;}}
@@ -1647,11 +1647,11 @@ function checkCard(t,res,steps){infoFrame(t,'SYSTEM CHECK','NHL VIDEO + 3D REPLA
 let SETSEEN=null;function setNew(){widAsk=0;cdAsk=0;schAsk=0;shbAsk=0;if(WTH&&WTHR)WTH.contentWindow.postMessage({wx:'set'},'*');}
 async function pollCmd(){if(DEMO)return;try{const j=await (await fetch('/cmd',{cache:'no-store'})).json();if(j.set!==SETSEEN){const f=SETSEEN===null;SETSEEN=j.set;if(!f)setNew();}if(S.cmdSeen===undefined)S.cmdSeen=j.id;else if(j.id!==S.cmdSeen){S.cmdSeen=j.id;const c=j.cmd;
   if(c==='check')runCheck();else if(c==='test'){if(!TEST)startTest();}else if(c==='wxtest')wxTest();else if(c==='stop'){wxClose();closeCredits();if(TEST)stopTest();else clearScenes();}
-  else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();else if(c==='planes'){WTH_AT=0;wthSave();WPL=Date.now()+30*60e3;koClose();FT_OFF=0;const go=(n=0)=>{const f=FT&&FT.contentWindow&&FT.contentWindow.__ft;if(f&&f.folHide)f.folHide();else if(n<25)setTimeout(()=>go(n+1),400);};go();}else if(c==='planeside'){WTH_AT=0;wthSave();WPL=Date.now()+30*60e3;koClose();clearScenes();FT_OFF=0;ftMode('side');}else if(c==='weather')wthOpen();else if(c==='wx_first'){SNOW1={line:'First snow of the winter',at:'This is a test'};clearScenes();if(KO_AT)koClose();FT_OFF=0;snowAt=Date.now();snowTry=true;}else if(c==='missed'){const id=lastGameId(),g=((S.sched&&S.sched.games)||[]).find(q=>q.id===id);if(g)missShow([g],true);}else if(c==='normal')backToNormal();else if(/^wv_[a-z]+$/.test(c||''))wthOpen(null,c.slice(3));else if(/^wx_[a-z0-9]+$/.test(c||''))wthOpen(c.slice(3));
+  else if(c==='win'){try{ac();}catch(er){}FT_OFF=Date.now()+120000;S.preview=performance.now();playWinVideo();}else if(c==='credits')showCredits();else if(c==='hockey'||c==='turns'){clearScenes();pick(c);}else if(c==='planes'){clearScenes();pick('planes');const go=(n=0)=>{const f=FT&&FT.contentWindow&&FT.contentWindow.__ft;if(f&&f.folHide)f.folHide();else if(n<25)setTimeout(()=>go(n+1),400);};go();}else if(c==='planeside'){clearScenes();pick('planes',true);ftMode('side');}else if(c==='weather')wthOpen();else if(c==='wx_first'){SNOW1={line:'First snow of the winter',at:'This is a test'};clearScenes();if(KO_AT)koClose();FT_OFF=0;snowAt=Date.now();snowTry=true;}else if(c==='missed'){const id=lastGameId(),g=((S.sched&&S.sched.games)||[]).find(q=>q.id===id);if(g)missShow([g],true);}else if(c==='normal')backToNormal();else if(/^wv_[a-z]+$/.test(c||''))wthOpen(null,c.slice(3),c!=='wv_geek');else if(/^wx_[a-z0-9]+$/.test(c||''))wthOpen(c.slice(3),null,true);
   else if(c==='kosel'){koOpen();KO_CAM=KO_CAMS.findIndex(k=>k[1]==='earthcam');KO_PICK=false;koSave();koDraw();}
   else if(/^snd_(horn|opp|period|song|hype|penalty|penalty_opp|fight)$/.test(c||''))soundTest(c.slice(4));
   else if(/^cd_[a-z0-9]+$/.test(c||''))cdOpen(c.slice(3));
-  else if(c==='flyover'){clearScenes();if(KO_AT)koClose();WTH_AT=0;wthSave();FT_OFF=0;WPL=Date.now()+5*60e3;const m=Date.now();FLY.skip(0);FLY.done={};const H=flyHome()||{lat:40.6413,lon:-73.7781};flyDemo=FLYOVER.demo(H,m);const go=(n=0)=>{const f=FT&&FT.contentWindow&&FT.contentWindow.__ft;if(f&&f.passDemo)f.passDemo(m);else if(n<25)setTimeout(()=>go(n+1),400);};go();}
+  else if(c==='flyover'){clearScenes();FT_OFF=0;const m=Date.now();FLY.skip(0);FLY.done={};const H=flyHome()||{lat:40.6413,lon:-73.7781};flyDemo=FLYOVER.demo(H,m);const go=(n=0)=>{const f=FT&&FT.contentWindow&&FT.contentWindow.__ft;if(f&&f.passDemo)f.passDemo(m);else if(n<25)setTimeout(()=>go(n+1),400);};go();}
   else if(c==='reload')safeReload();
   else if(c==='night_on')setNight(true);else if(c==='night_off')setNight(false);
   else if(/^team_[A-Z]{3}$/.test(c||'')){try{localStorage.setItem('jt.team',c.slice(5));}catch(e){}location.reload();}}}catch(e){}setTimeout(pollCmd,3000);}
@@ -1661,21 +1661,21 @@ window.__jt={pbp:(p,G,s)=>usePbp(p,G,s),pensnd:()=>PENSND,card:(n,t)=>({recap:pe
 // ---- flight tracker (from the tracker project): shown on top when there is no hockey to show ----
 // hockey owns the screen from 1 hour before puck drop until 20 minutes after the final horn; tap once to bring the planes back after the tracker's hockey button
 let FT=null,FT_OFF=0;const FT_BEFORE=60*60e3,FT_AFTER=20*60e3;
-function ftWanted(){if(DEMO||TEST||S.scene||S.queue.length||(S.preview&&performance.now()-S.preview<21000)||Date.now()<=FT_OFF)return false;
+function ftWanted(any){if(DEMO||TEST||S.scene||S.queue.length||(S.preview&&performance.now()-S.preview<21000)||Date.now()<=FT_OFF||(HKP&&!any))return false;
  const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE)return false;
  if(S.mode==='next')return true;if(S.mode==='final')return !!S.finalAt&&Date.now()-S.finalAt>FT_AFTER;return false;}
-function ftTick(){const on=ftWanted();
+function ftTick(any){const on=ftWanted(any);
  if(on&&!FT){FT=document.createElement('iframe');FT.src='tracker/index.html?v='+encodeURIComponent(MYVER||Date.now());FT.allow='autoplay';FT.setAttribute('frameborder','0');FT.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:5;background:#000';document.body.appendChild(FT);}
  if(FT)FT.style.display=on?'block':'none';return on;}
-window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:lock')lkOn();if(!LK&&FT&&e.source===FT.contentWindow&&e.data==='ft:hockey'){FT_OFF=Date.now()+10*60*1000;}if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:kosel')koOpen();if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:weather')wthOpen();if(FT&&e.source===FT.contentWindow&&e.data==='ft:passoff'){flyDemo=null;FLY.skip(Date.now()/1000);}});
+window.addEventListener('message',e=>{if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:lock')lkOn();if(!LK&&FT&&e.source===FT.contentWindow&&e.data==='ft:hockey')pick('hockey');if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:kosel')koOpen();if(FT&&e.source===FT.contentWindow&&!LK&&e.data==='ft:weather')wthOpen();if(FT&&e.source===FT.contentWindow&&e.data==='ft:passoff'){flyDemo=null;FLY.skip(Date.now()/1000);}});
 // ---- the Kosel, live: the Western Wall Heritage Foundation's own player, the same one that is on each of its three camera pages (thekotel.org).
 // Opens when it's tapped, or by itself for Shabbos, then stays on. An Islanders game takes the screen 1 hour before it starts, and the
 // Kosel comes back 20 minutes after it ends, for up to 30 hours after the tap ----
-const KO_CAMS=[['The Wall','djkmgg','#8a7350'],['Prayer plaza','djkmfd','#6f6a58'],["Wilson's Arch",'djkmfc','#6b5136'],['EarthCam','earthcam','#2f5a7a']],KO_MAX=30*3600e3;
+const KO_CAMS=[['The Wall','djkmgg','#8a7350'],['Prayer plaza','djkmfd','#6f6a58'],["Wilson's Arch",'djkmfc','#6b5136'],['EarthCam','earthcam','#2f5a7a']];
 let koId='',koAlive=0,koAsk=0,koPing=0,KO=null,KO_AT=0,KO_CAM=0,KO_PICK=false,koBar=null,koBarT=0;
 try{KO_AT=+localStorage.getItem('jt.kosel')||0;KO_CAM=+localStorage.getItem('jt.koselcam')||0;}catch(e){}if(!KO_CAMS[KO_CAM])KO_CAM=0;
 function koSave(){try{localStorage.setItem('jt.kosel',KO_AT);localStorage.setItem('jt.koselcam',KO_CAM);}catch(e){}}
-function koOpen(){cdHand('');closeMenu();KO_AT=Date.now();KO_PICK=true;koSnd=false;koSave();koGone();koTick();}
+function koOpen(){closeMenu();pick('kosel');KO_PICK=true;koSnd=false;koSave();koGone();koTick();}
 function koClose(){KO_AT=0;KO_PICK=false;koSave();koGone();FT_OFF=0;}
 function koGone(){clearTimeout(koBarT);if(KO){KO.remove();KO=null;koBar=null;}}
 // Shabbos (times come from the helper program, for 11691): the Kosel opens by itself at candle lighting on EarthCam, the one camera that runs on Shabbos,
@@ -1683,10 +1683,10 @@ function koGone(){clearTimeout(koBarT);if(KO){KO.remove();KO=null;koBar=null;}}
 let SHB=null,shbAsk=0,shbDid=0;try{SHB=JSON.parse(localStorage.getItem('jt.shabbos')||'null');shbDid=+localStorage.getItem('jt.shabdid')||0;}catch(e){}
 function shbTick(){const n=Date.now();if(n>shbAsk||shbAsk-n>6e5){shbAsk=n+60e3;fetch('/shabbos',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(!(j.s>0&&j.e>j.s))return;SHB=j;try{localStorage.setItem('jt.shabbos',JSON.stringify(j));}catch(e){}}).catch(()=>{});}
  if(!SHB)return;const s=SHB.s*1000,e=SHB.e*1000;
- if(SHB.on&&n>=s&&n<e&&Math.abs(shbDid-s)>864e5){shbDid=s;try{localStorage.setItem('jt.shabdid',s);}catch(x){}KO_AT=n;KO_PICK=false;koSnd=false;KO_CAM=KO_CAMS.findIndex(c=>c[1]==='earthcam');koSave();koGone();koAuto=true;}
- if(SHB.on&&KO_AT&&n>=e&&KO_AT<e){koClose();}}
-let koAuto=false;
-function koWanted(){shbTick();if(SCKO||koIdle()){if(!KO){KO_PICK=false;KO_CAM=KO_CAMS.findIndex(c=>c[1]==='earthcam');koAuto=true;}return true;}if(!KO_AT||DEMO||TEST)return false;if(Date.now()-KO_AT>KO_MAX){KO_AT=0;koSave();return false;}
+ if(SHB.on&&n>=s&&n<e&&Math.abs(shbDid-s)>864e5){shbDid=s;try{localStorage.setItem('jt.shabdid',s);}catch(x){}KOSH=!KO_AT;try{localStorage.setItem('jt.kosh',KOSH?1:0);}catch(x){}KO_AT=n;KO_PICK=false;koSnd=false;KO_CAM=KO_CAMS.findIndex(c=>c[1]==='earthcam');koSave();koGone();koAuto=true;}
+ if(KOSH&&KO_AT&&n>=e&&KO_AT<e)koClose();}   // what was picked before Shabbos comes back. If that was the Kosel itself, it stays
+let koAuto=false,KOSH=false;try{KOSH=localStorage.getItem('jt.kosh')==='1';}catch(e){}   // KOSH: the Kosel is on because of Shabbos, not because he picked it
+function koWanted(){shbTick();if(SCKO||koIdle()){if(!KO){KO_PICK=false;KO_CAM=KO_CAMS.findIndex(c=>c[1]==='earthcam');koAuto=true;}return true;}if(!KO_AT||DEMO||TEST)return false;
  const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE)return false;
  if(S.mode==='next')return true;return S.mode==='final'&&!!S.finalAt&&(Date.now()-S.finalAt>FT_AFTER||KO_AT>S.finalAt);}
 function koTick(){const on=koWanted();if(!on){if(KO)koGone();return false;}
@@ -1712,7 +1712,7 @@ function koDraw(){if(!KO)return;clearTimeout(koBarT);KO.replaceChildren();koBar=
  if(KO_PICK){const h=document.createElement('div');h.textContent='CHOOSE A VIEW OF THE KOSEL';h.style.cssText='position:absolute;left:0;right:0;top:56px;text-align:center;font:900 36px BS,sans-serif;letter-spacing:3px';KO.appendChild(h);
   const row=document.createElement('div');row.style.cssText='position:absolute;left:30px;right:30px;top:150px;height:280px;display:flex;gap:22px';KO.appendChild(row);
   KO_CAMS.forEach(([n,,c],i)=>{const b=koBtn(row,n,()=>{KO_CAM=i;KO_PICK=false;koSave();koDraw();},'linear-gradient(160deg,'+c+',#1b2230)');b.style.flex='1';b.style.fontSize='30px';b.style.borderRadius='16px';});
-  const f=document.createElement('div');f.style.cssText='position:absolute;left:0;right:0;bottom:44px;text-align:center';KO.appendChild(f);koBtn(f,'✕ Close',koClose,'#c62828');return;}
+  const f=document.createElement('div');f.style.cssText='position:absolute;left:0;right:0;bottom:44px;text-align:center';KO.appendChild(f);koBtn(f,'✕ Close',koBye,'#c62828');return;}
  if(KO_CAMS[KO_CAM][1]==='earthcam'){koId='';koAsk=0;koAlive=performance.now();const d=document.createElement('div');d.className='kov';d.textContent='Checking EarthCam…';d.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 90px;font:800 30px BS,sans-serif';KO.appendChild(d);}
  else{const v=document.createElement('iframe');v.src='https://wm.cast-tv.com/player;clid=23595;movId='+KO_CAMS[KO_CAM][1];v.allow='autoplay; fullscreen; encrypted-media';v.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');v.setAttribute('frameborder','0');
  v.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0;background:#000';KO.appendChild(v);}
@@ -1724,7 +1724,7 @@ function koHide(){clearTimeout(koBarT);if(koBar){koBar.remove();koBar=null;}}
 function koShow(){if(koBar){koHide();return;}koBar=document.createElement('div');koBar.style.cssText='position:absolute;left:0;right:0;bottom:0;z-index:4;background:rgba(0,8,22,.94);border-top:5px solid #f47a2a;padding:12px 10px 14px';
  const row=t=>{const r=document.createElement('div');r.style.cssText='display:flex;gap:10px;justify-content:center;align-items:center;margin-top:8px';const l=document.createElement('div');l.textContent=t;l.style.cssText='font:800 16px BS,sans-serif;letter-spacing:2px;color:#f7a35c;width:92px;text-align:right;margin-right:4px';r.appendChild(l);koBar.appendChild(r);return r;};
  const a=row('VIEW');KO_CAMS.forEach(([n],i)=>koBtn(a,n,()=>{KO_CAM=i;koSnd=false;koSave();koDraw();},i===KO_CAM?'#f47a2a':'#0a5aa8'));
- const b=row('GO TO');koBtn(b,'✈ Planes',()=>{WPL=Date.now()+30*60e3;koClose();},'#2e7d46');koBtn(b,'Weather',()=>wthOpen(),'#2e7d46');koBtn(b,'🏒 Hockey',()=>{koClose();FT_OFF=Date.now()+10*60e3;},'#2e7d46');
+ const b=row('GO TO');koBtn(b,'✈ Planes',()=>pick('planes'),'#2e7d46');koBtn(b,'Weather',()=>wthOpen(),'#2e7d46');koBtn(b,'🏒 Hockey',()=>pick('hockey'),'#2e7d46');
  if(KO_CAMS[KO_CAM][1]==='earthcam')koBtn(b,koSnd?'Sound off':'Sound on',()=>{koSnd=!koSnd;koSound();koHide();koShow();},'#123a6b');koBtn(b,'🔒 Lock',lkOn,'#123a6b');koBtn(b,'✕ Hide',koHide,'#3a4556');
  KO.appendChild(koBar);koBarT=setTimeout(koHide,10000);}
 
@@ -1754,7 +1754,7 @@ function schedSlot(){const n=Date.now();if(n>schAsk||schAsk-n>6e5){schAsk=n+30e3
 function schedTick(now){SCKO=false;const s=schedSlot();if(s&&KO&&(S.scene||S.queue.length))clearScenes();   // a hockey screen left waiting under the Kosel since Friday must not hold up the schedule
  if(!s||DEMO||TEST||S.scene||S.queue.length||(S.preview&&performance.now()-S.preview<21000)||Date.now()<=FT_OFF){SC1=null;return false;}
  const nx=S.next&&new Date(S.next.startTimeUTC).getTime();if(nx&&nx-Date.now()<FT_BEFORE){SC1=null;return false;}if(!(S.mode==='next'||(S.mode==='final'&&S.finalAt&&Date.now()-S.finalAt>FT_AFTER))){SC1=null;return false;}
- const t=nyNow(),from=Date.now()-(t.min-hm(s.from))*60e3-60e3;if(KO_AT>from)return false;   // he opened the Kosel by hand during this time: leave it on
+ const t=nyNow(),from=Date.now()-(t.min-hm(s.from))*60e3-60e3;if(KO_AT>from||PICKED.at>from)return false;   // he picked something by hand during this time: leave it on
  const L=s.show.filter(q=>SCW[q]&&SCW[q].ok());if(!L.length){SC1=null;return false;}
  if(!SC1||SC1.id!==s.id||!L.includes(SC1.q)||(now-SC1.t>=SDUR[SC1.q]&&L.length>1))SC1={id:s.id,q:L[SC1&&SC1.id===s.id?(L.indexOf(SC1.q)+1)%L.length:0],t:now};else if(now-SC1.t>=SDUR[SC1.q])SC1.t=now-1.5;
  if(SC1.q==='kosel'){SCKO=true;return false;}if(SC1.q==='planes'){if(KO)koGone();SC1.ft=true;return 'planes';}
@@ -1771,7 +1771,7 @@ function wth(set,pv,vw){const c=()=>WTH&&WTH.contentWindow;
  if(!WTH){WTHR=false;WTH=document.createElement('iframe');WTH.src='weather/index.html?v='+encodeURIComponent(MYVER||Date.now());WTH.allow='autoplay';WTH.setAttribute('frameborder','0');WTH.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:5;background:#0b1d3a';document.body.appendChild(WTH);}
  if(WTHK!==set||pv||vw){WTHK=set;WTH.style.display='block';WTH.pv=pv||null;WTH.vw=vw||null;if(WTHR)c().postMessage({wx:'show',set,pv:pv||null,vw:vw||null,first:set==='first'?SNOW1:null},'*');}}
 window.addEventListener('message',e=>{if(!WTH||e.source!==WTH.contentWindow)return;if(e.data==='wx:ready'){WTHR=true;if(WTHK)WTH.contentWindow.postMessage({wx:'show',set:WTHK,pv:WTH.pv,vw:WTH.vw,first:WTHK==='first'?SNOW1:null},'*');}if(LK)return;
- if(e.data==='wx:hockey'){WTH_AT=0;wthSave();FT_OFF=Date.now()+10*60e3;}if(e.data==='wx:planes'){WTH_AT=0;wthSave();WPL=Date.now()+30*60e3;koClose();}if(e.data==='wx:kosel')koOpen();});
+ if(e.data==='wx:hockey')pick('hockey');if(e.data==='wx:planes')pick('planes');if(e.data==='wx:kosel')koOpen();});
 // ---- the first snow of the winter: the weather station says snow is falling, so the screen shows it, the lights turn icy white, and the weather stays on for 15 minutes.
 // Never during hockey, Shabbos or Yom Tov (if it is still snowing afterwards, it shows then)
 let SNOW1=null,snowAsk=0,snowAt=0,snowTry=false;const holyNow=()=>{const n=Date.now(),t=nyNow();return (SHB?n>=SHB.s*1000&&n<SHB.e*1000:t.day===6)||(yomTov(t.date)&&t.min<20*60+30);};
@@ -1810,28 +1810,41 @@ function friTick(){const n=Date.now(),ok=friOn();if(FP){if(!ok||n-FP.t>FRI_FOR+(
  FP={t:n,up:false};wth('friday');Object.assign(WTH.style,{transition:'opacity .6s',opacity:'0',zIndex:13,pointerEvents:'none'});return true;}
 // the Showroom's side view of the planes: afterwards, Back to normal puts the plane screen back the way it was
 let FTWAS=null;function ftMode(m,n=0){const f=FT&&FT.contentWindow&&FT.contentWindow.__ft;if(f&&f.S){if(m==='side'&&f.S.mode!=='side')FTWAS=f.S.mode;f.go(m);}else if(n<25)setTimeout(()=>ftMode(m,n+1),400);}
-let WPL=0;function wthOpen(pv,vw){cdHand('');friEnd();closeMenu();closeCredits();if(KO_AT)koClose();clearScenes();WTH_AT=Date.now();WPL=0;wthSave();FT_OFF=0;if(pv||vw){WTHK='';if(ftWanted())wth('all',pv,vw);}}
-function backToNormal(){cdHand('');if(FTWAS){ftMode(FTWAS);FTWAS=null;}wxClose();closeMenu();closeCredits();friEnd();if(TEST)stopTest();clearScenes();snowAt=0;WTH_AT=0;wthSave();WPL=0;FT_OFF=0;if(!(SHB&&SHB.on&&Date.now()>=SHB.s*1000&&Date.now()<SHB.e*1000)&&KO_AT)koClose();}
+// ---- what he picks stays on until he picks something else. Only an Islanders game, Shabbos, a flight he follows and things he put on the schedule come over it, and then it comes back
+// planes, weather, kosel, hockey, or turns (the list on the control page, 10 minutes each). before = what was on before something from the Showroom or a countdown
+let PICKED={k:'',at:0,before:''};try{PICKED=JSON.parse(localStorage.getItem('jt.pick')||'null')||PICKED;}catch(e){}
+let WPL=PICKED.k==='planes'?1e15:0,HKP=PICKED.k==='hockey';   // HKP: he picked the hockey screens
+function pick(k,tour){const was=PICKED.k==='cd'||PICKED.tour?PICKED.before:PICKED.k;if(!k)k='planes';
+ cdHand('');FLWON=k==='planes'&&FLWON;if(flyC||flyDemo){flyDemo=null;FLY.skip(Date.now()/1000);}const holy=KO_AT&&KOSH&&SHB&&Date.now()<SHB.e*1000;if(!(holy&&tour)){KO_AT=0;KO_PICK=false;koSave();koGone();}KOSH=!!(holy&&tour);try{localStorage.setItem('jt.kosh',KOSH?1:0);localStorage.setItem('jt.flwon',FLWON?1:0);}catch(e){}
+ WTH_AT=k==='weather'?Date.now():0;wthSave();WPL=k==='planes'?1e15:0;HKP=k==='hockey';if(k==='kosel'){KO_AT=Date.now();koSave();}if(k==='turns')ID0=Date.now();FT_OFF=0;
+ PICKED={k,at:Date.now(),before:tour?(was||'planes'):'',tour:!!tour,last:k==='kosel'?(was&&was!=='kosel'?was:PICKED.last||'planes'):''};try{localStorage.setItem('jt.pick',JSON.stringify(PICKED));}catch(e){}}
+// the first time with this rule: what is open by hand stays, and otherwise it is the planes
+function pickFirst(){if(PICKED.k)return;const k=KO_AT&&!KOSH?'kosel':WTH_AT?'weather':'planes',al=!KO_AT&&!WTH_AT&&CDL.find(c=>c.when==='all'),cd=CDH.id||(al?al.id:'');if(cd){pick('planes');pick('cd',true);cdHand(cd);}else if(KO_AT&&SHB&&Date.now()>=SHB.s*1000&&Date.now()<SHB.e*1000){const t=KO_AT;PICKED={k:'planes',at:0,before:''};WPL=1e15;KOSH=true;KO_AT=t;try{localStorage.setItem('jt.pick',JSON.stringify(PICKED));localStorage.setItem('jt.kosh',1);}catch(e){}}else pick(k);}
+function koBye(){if(KOSH)koClose();else pick(PICKED.last||'planes');}   // closed by hand: back to what was on before it
+function wthOpen(pv,vw,tour){friEnd();closeMenu();closeCredits();clearScenes();pick('weather',tour);if(pv||vw){WTHK='';if(ftWanted())wth('all',pv,vw);}}
+function backToNormal(){if(FTWAS){ftMode(FTWAS);FTWAS=null;}wxClose();closeMenu();closeCredits();friEnd();if(TEST)stopTest();clearScenes();snowAt=0;FT_OFF=0;if(PICKED.before)pick(PICKED.before);if(flyDemo){flyDemo=null;FLY.skip(Date.now()/1000);}}
 // true when the weather should be on: opened by hand, or its turn by itself
 // what shows by itself when there is no game: planes, the weather, the Kosel, or a few of them taking turns, 10 minutes each
 let ID0=0,IDX=0;const idleNow=()=>WIDLE[(Math.max(0,Math.floor((Date.now()-ID0)/600e3))+IDX)%WIDLE.length]||'planes';
-// a new choice on the control page beats whatever was opened by hand before it (except the Kosel on Shabbos), and what was just added goes first
-function idleSet(L){cdHand('');const add=L.findIndex(q=>!WIDLE.includes(q));WIDLE=L;ID0=Date.now();IDX=Math.max(0,add);WTH_AT=0;wthSave();WPL=0;if(KO_AT&&!(SHB&&SHB.on&&Date.now()>=SHB.s*1000&&Date.now()<SHB.e*1000))koClose();if(FT_OFF>Date.now()&&!S.scene&&!S.queue.length)FT_OFF=0;try{localStorage.setItem('jt.idle',L.join());}catch(e){}}
-function idlePoll(){const n=Date.now();if(n>widAsk||widAsk-n>6e5){widAsk=n+30e3;fetch('/weather/set',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(Array.isArray(j.idle)&&j.idle.length&&j.idle.join()!==WIDLE.join())idleSet(j.idle);}).catch(()=>{});}}
+// a new choice on the control page starts the turns (except on Shabbos), and what was just added goes first. When the page only just loaded, nothing was chosen now
+let WIDSEEN=false;
+function idleSet(L){const add=L.findIndex(q=>!WIDLE.includes(q)),first=!WIDSEEN;WIDSEEN=true;WIDLE=L;IDX=Math.max(0,add);try{localStorage.setItem('jt.idle',L.join());}catch(e){}if(!first&&!(KOSH&&KO_AT))pick('turns');ID0=Date.now();}
+function idlePoll(){const n=Date.now();if(n>widAsk||widAsk-n>6e5){widAsk=n+30e3;fetch('/weather/set',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(Array.isArray(j.idle)&&j.idle.length&&j.idle.join()!==WIDLE.join())idleSet(j.idle);WIDSEEN=true;}).catch(()=>{});}}
 const koIdle=()=>!KO_AT&&!WTH_AT&&WPL<=Date.now()&&idleNow()==='kosel'&&ftWanted();
 function wthWanted(){const n=Date.now();
- if(WTH_AT&&(n-WTH_AT>30*3600e3||KO_AT>WTH_AT)){WTH_AT=0;wthSave();}
  if(WTH_AT)return ftWanted();return WPL<=n&&idleNow()==='weather'&&ftWanted()&&wthOK();}
 
 // ---- countdowns, made on the control page. One color with a soft light drifting over it. Never during hockey or in the hour before it, never over the Kosel or something on the schedule.
 // "turns" = 1 minute out of every 10. "all" = whenever nothing else was opened by hand. Opened with Show now: stays until something else is picked. One with a time comes up by itself for its last minute (not on Shabbos or Yom Tov)
 const CDC={blue:['#1040b8','92,150,255'],navy:['#0d1b3e','70,108,200'],purple:['#4a1fa8','158,112,255'],green:['#0b6b45','60,190,132'],teal:['#0a6478','64,186,208'],red:['#a81424','255,104,104'],orange:['#c04a08','255,156,72'],black:['#101114','86,94,110']},CDU=['months','days','hours','minutes','seconds'];
 let CDL=[],cdAsk=0,CDON='',CDH={id:'',at:0},cdSt={},cdPrev=null,cdWall={m:-1,o:0},cdBg={},cdDw={};try{CDL=JSON.parse(localStorage.getItem('jt.count')||'[]');CDH=JSON.parse(localStorage.getItem('jt.counthand')||'null')||CDH;}catch(e){}
-const CD_ITEMS=()=>[['✈ Planes',()=>{WTH_AT=0;wthSave();WPL=Date.now()+30*60e3;FT_OFF=0;}],['Kosel',()=>koOpen()],['Weather',()=>wthOpen()],['Hockey',()=>{FT_OFF=Date.now()+10*60e3;}]];
+const CD_ITEMS=()=>[['✈ Planes',()=>pick('planes')],['Kosel',()=>koOpen()],['Weather',()=>wthOpen()],['Hockey',()=>pick('hockey')]];
 function cdHand(id){CDH={id,at:Date.now()};try{localStorage.setItem('jt.counthand',JSON.stringify(CDH));}catch(e){}}
-async function cdLoad(){const j=await (await fetch('/countdowns',{cache:'no-store'})).json();if(Array.isArray(j.list)){CDL=j.list;try{localStorage.setItem('jt.count',JSON.stringify(CDL));}catch(e){}}}
+let CDSEEN=false;
+async function cdLoad(){const j=await (await fetch('/countdowns',{cache:'no-store'})).json();if(Array.isArray(j.list)){const nu=CDSEEN&&j.list.find(c=>c.when==='all'&&!CDL.some(q=>q.id===c.id&&q.when==='all'));CDSEEN=true;CDL=j.list;if(nu&&!(KOSH&&KO_AT)&&CDH.id!==nu.id){pick('cd',true);cdHand(nu.id);}   // "All the time" was just chosen: that is a pick too
+ try{localStorage.setItem('jt.count',JSON.stringify(CDL));}catch(e){}}}
 async function cdOpen(id){try{await cdLoad();}catch(e){}if(id==='sample'){const w=new Date(cdNow()+(47*24+6)*36e5+12*60e3).toISOString();CDSAM={id:'sample',name:'Opening Day',date:w.slice(0,10),time:w.slice(11,16),units:['days','hours','minutes','seconds'],color:'blue',when:'hand',lights:false};}
- friEnd();closeMenu();closeCredits();if(KO_AT)koClose();clearScenes();snowAt=0;WTH_AT=0;wthSave();WPL=0;FT_OFF=0;cdHand(id);}
+ friEnd();closeMenu();closeCredits();clearScenes();snowAt=0;pick('cd',true);if(KO_AT)koClose();cdHand(id);}
 let CDSAM=null;
 // the time on the clock in New York, as a plain number, so a day is always a calendar day
 function cdNow(){const n=Date.now(),m=Math.floor(n/60e3);if(m!==cdWall.m){const t=nyNow(new Date(m*60e3)),d=t.date.split('-');cdWall={m,o:Date.UTC(+d[0],d[1]-1,+d[2],0,t.min)-m*60e3};}return n+cdWall.o;}
@@ -1844,9 +1857,8 @@ function cdParts(c,w){w=Math.floor(w/1e3)*1e3;const {D,T,E}=cdAt(c);if(w>=E)retu
  let U=c.units,r=calc(U);while(!r.length){const i=CDU.indexOf(U[U.length-1]);if(i>=4)return [[1,'seconds']];U=i===0?['days']:CDU.slice(Math.max(i+1,2));r=calc(U);}return r;}
 function cdPick(){shbTick();const n=Date.now();if(n>cdAsk||cdAsk-n>6e5){cdAsk=n+10e3;cdLoad().catch(()=>{});}if(!ftWanted()||KO_AT)return null;const w=cdNow(),L=CDL.filter(c=>w<cdAt(c).E);
  if(!holyNow()){const z=L.find(c=>c.time&&c.when!=='hand'&&Math.abs(cdAt(c).T-w)<60e3);if(z)return z;}
- if(CDH.id){if(WTH_AT>CDH.at||WPL-30*60e3>CDH.at)cdHand('');else{const c=CDH.id==='sample'?CDSAM:L.find(q=>q.id===CDH.id);if(c)return c;}}
- if(WTH_AT||WPL>n)return null;const A=L.filter(c=>c.when==='all');if(A.length)return A[Math.floor(n/20e3)%A.length];
- const R=L.filter(c=>c.when==='turns'),i=Math.floor(n%600e3/60e3);return i<Math.min(R.length,6)?R[i]:null;}
+ if(CDH.id){const c=CDH.id==='sample'?CDSAM:L.find(q=>q.id===CDH.id);if(c){const A=c.when==='all'?L.filter(q=>q.when==='all'):[];return A.length>1?A[Math.floor(n/20e3)%A.length]:c;}if(CDH.id==='sample'||CDL.length||n-CDH.at>60e3)pick(PICKED.before||'planes');}   // it is over, or deleted: back to what was on before
+ if(PICKED.k!=='turns')return null;const R=L.filter(c=>c.when==='turns'),i=Math.floor(n%600e3/60e3);return i<Math.min(R.length,6)?R[i]:null;}
 function cdBack(k,t){const c=CDC[k]||CDC.blue;let q=cdBg[k];if(!q){cdBg={};q=cdBg[k]=document.createElement('canvas');q.width=1980;q.height=880;const g=q.getContext('2d');g.fillStyle=c[0];g.fillRect(0,0,1980,880);const r=g.createRadialGradient(990,440,0,990,440,720);for(let i=0;i<=8;i++){const u=i/8;r.addColorStop(u,`rgba(${c[1]},${.5*(1-u*u*(3-2*u))})`);}g.fillStyle=r;g.fillRect(0,0,1980,880);
    const d=g.getImageData(0,0,1980,880);let s=7;for(let i=0;i<d.data.length;i+=4){s=(s*16807)%2147483647;const v=s%5-2;d.data[i]+=v;d.data[i+1]+=v;d.data[i+2]+=v;}g.putImageData(d,0,0);}   // a little grain, so the light has no visible steps
  x.drawImage(q,-478-Math.sin(t*.21-.9)*460,-140-Math.cos(t*.165)*132);}
@@ -1867,7 +1879,7 @@ let coverAt=0,cover=false,drewAt=0;function covered(now){if(now>coverAt){coverAt
 function frame(){const now=performance.now()/1000;if(covered(now)&&now-drewAt<.1){requestAnimationFrame(frame);return;}drewAt=now;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';
  try{
   if(WX){requestAnimationFrame(frame);return;}
-  idlePoll();if(flwHold()){if(FP)friEnd();missOff();if(KO)koGone();CDON='';SC1=null;SCKO=false;wth('');flwBar(0);if(ftTick()){led('planes');requestAnimationFrame(frame);return;}}
+  pickFirst();idlePoll();if(flwHold()){if(FP)friEnd();missOff();if(KO)koGone();CDON='';SC1=null;SCKO=false;wth('');flwBar(0);if(ftTick(true)){led('planes');requestAnimationFrame(frame);return;}}
   if(friTick()){flwBar(0);requestAnimationFrame(frame);return;}
   const sc=schedTick(now),done=(l,q)=>{flwBar(0);wth(q||'');led(l);requestAnimationFrame(frame);};if(sc===true)return done('planes');
   if(typeof sc==='string'&&sc.startsWith('wx:')){missOff();return done('planes',sc.slice(3));}
@@ -1916,11 +1928,12 @@ function faShow(big,small){let el=document.getElementById('falert');if(!el){el=d
 function faClear(){if(!FALERT)return;FASEEN=FALERT.t;try{localStorage.setItem('jt.fa.seen',String(FASEEN))}catch(e){}FALERT=null;clearInterval(FAT);FAT=null;const el=document.getElementById('falert');el&&el.remove();LEDFX='';led(S.mode==='live'?'live':'idle');}
 // ---- while a flight is followed: the plane screen stays, and nothing comes up by itself over it. Hockey still takes the screen, with the flight in a thin line under it.
 // Something he opens by hand still opens. On Shabbos and Yom Tov everything goes on as usual
+let FLWON=false;try{FLWON=localStorage.getItem('jt.flwon')!=='0';}catch(e){}   // FLWON: a followed flight has the screen
 let FLW=null,FLWS=0,flwEl=null,flwTxt='';try{FLWS=+localStorage.getItem('jt.flw')||0;}catch(e){}
 let FLWL=[];const flwName=t=>t.name||flwNum(t),flwNum=t=>{const r=t.route||{},br={DAL:'DL',AAL:'AA',UAL:'UA',ASA:'AS',ACA:'AC'}[t.brand],raw=br?br+(t.cs||'').slice(3):(r.num||t.q||'');return /^[A-Z0-9]{2}\d/.test(raw)&&!/^[A-Z]{3}/.test(raw)?raw.slice(0,2)+' '+raw.slice(2).trim():raw;};
 function flwNew(t){FLW=t&&t.on?t:null;FLWL=FLW?(t.all||[t]):[];const jp=FLW&&(t.jump||FLW.set);if(!FLW||jp===FLWS)return;FLWS=jp;try{localStorage.setItem('jt.flw',FLWS);}catch(e){}   // just started following: go to it, whatever was open
- if(holyNow())return;cdHand('');if(KO_AT)koClose();WTH_AT=0;wthSave();WPL=0;if(FT_OFF>Date.now()&&!S.scene&&!S.queue.length)FT_OFF=0;}
-function flwHold(){shbTick();if((flyC||flyDemo)&&!CDH.id&&!holyNow()&&!KO_AT&&!WTH_AT&&ftWanted())return true;if(!FLW||holyNow()||KO_AT||WTH_AT||CDH.id||!ftWanted())return false;const n=Date.now()/1000;
+ if(holyNow())return;FLWON=true;try{localStorage.setItem('jt.flwon',1);}catch(e){}if(FT_OFF>Date.now()&&!S.scene&&!S.queue.length)FT_OFF=0;}   // his pick is not touched: it comes back after the landing
+function flwHold(){shbTick();if(holyNow()||!ftWanted(true))return false;if(flyC||flyDemo)return true;if(!FLW||!FLWON)return false;const n=Date.now()/1000;
  return FLWL.some(t=>t.state==='landed'?n-(t.landed_at||0)<90:t.state==='air'||t.state==='lost'||(!t.when&&n-t.set<1800));}   // before takeoff: for the first half hour
 function flwBar(on){const B=on&&!TEST?FLWL.filter(t=>t.last&&!(t.state==='landed'&&Date.now()/1000-(t.landed_at||0)>90)):[],t=(flyC&&!flyC.end&&B.find(q=>q.id===flyC.t.id))||B.find(q=>q.landing)||B[Math.floor(Date.now()/8000)%(B.length||1)];on=!!t;if(!on){if(flwEl){flwEl.remove();flwEl=null;flwTxt='';c.style.height='';c.style.objectFit='';}return;}
  if(!flwEl){flwEl=document.createElement('div');flwEl.style.cssText="position:fixed;left:0;right:0;bottom:0;height:5.6vh;z-index:4;background:#071634;color:#fff;font:700 3.5vh/5.1vh 'Barlow Condensed',BS,sans-serif;white-space:nowrap;overflow:hidden;box-sizing:border-box";document.body.appendChild(flwEl);c.style.height='94.4vh';c.style.objectFit='fill';}
@@ -1942,8 +1955,8 @@ function flyTick(){const H=flyHome(),n=Date.now();if(holyNow()||(!H&&!flyDemo)){
  let L=FLWL;if(flyDemo){const t=flyDemo(n);L=[t];if(FLY.cur&&FLY.cur.t.id!=='demo')FLY.skip(0);}
  flyC=FLY.tick(L,H||{lat:40.6413,lon:-73.7781},n/1000,t=>Math.max(0,n/1000-t.last.t));if(flyDemo&&FLY.cur&&FLY.cur.end)flyDemo=null;
  const k=flyC?flyC.t.id+flyC.stage:'';if(k===flyWas)return;const st=flyC&&flyC.stage,first=!flyWas;flyWas=k;if(!/^(far|go|look)$/.test(st||''))return;
- if(first){cdHand('');if(KO_AT)koClose();WTH_AT=0;wthSave();WPL=0;if(!S.scene&&!S.queue.length)FT_OFF=0;}
- if(!ftWanted())return;faChime();fetch('/led?fx=alert&c='+(st==='far'?'ff5a00':'ffffff')).catch(()=>{});}
+ if(first&&!S.scene&&!S.queue.length)FT_OFF=0;
+ if(!ftWanted(true))return;faChime();fetch('/led?fx=alert&c='+(st==='far'?'ff5a00':'ffffff')).catch(()=>{});}
 if(!DEMO)setInterval(flyTick,1000);
 
 
